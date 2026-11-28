@@ -13,7 +13,8 @@ function esc(s: unknown) {
 }
 
 function out(parts: string[]) {
-  return new NextResponse(parts.join('\n'), {
+  const body = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>loma diag</title></head><body><h1>loma diag</h1>${parts.join('<br>')}</body></html>`;
+  return new NextResponse(body, {
     headers: { 'content-type': 'text/html; charset=utf-8' },
   });
 }
