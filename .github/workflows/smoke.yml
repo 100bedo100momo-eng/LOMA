@@ -12,34 +12,51 @@ jobs:
       - name: run checks
         env:
           ANON: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd2ZW9sdmZkenhhc2ZzanF4dXViIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NDUwMDEsImV4cCI6MjExMTQyMTAwMX0.TsJ6zdjOIEwsiNQkhC8d7l2IV1B-alpxBAtdfjfXuSQ
+          SUPA: https://gveolvfdzxasfsjqxuub.supabase.co
           SITE: https://loma-flax.vercel.app
         run: |
           exec > smoke.log 2>&1
-          echo "== GET / =="
-          curl -sS -o /tmp/root.html -D /tmp/root.h -w 'status=%{http_code} redirect=%{redirect_url}\n' "$SITE/" || true
-          head -c 1500 /tmp/root.h || true
-          echo "== root body markers =="
-          grep -o 'Application error[^<]*' /tmp/root.html | head -2 || true
-          grep -o 'Digest: [0-9]*' /tmp/root.html | head -2 || true
-          grep -o '<title>[^<]*</title>' /tmp/root.html | head -2 || true
-          echo "== GET /login =="
-          curl -sS -o /tmp/login.html -D /tmp/login.h -w 'status=%{http_code}\n' "$SITE/login" || true
-          head -c 1000 /tmp/login.h || true
-          echo "login_title:"; grep -o '<title>[^<]*</title>' /tmp/login.html | head -2 || true
-          echo "error_markers:"; grep -o 'Application error[^<]*' /tmp/login.html | head -1 || true
-          echo "login_no_input:"; grep -c 'رقم الدخول' /tmp/login.html || true
-          echo "== GET /dashboard (no cookies) =="
-          curl -sS -o /dev/null -D /tmp/dash.h -w 'status=%{http_code}\n' "$SITE/dashboard" || true
-          grep -i '^location' /tmp/dash.h || true
-          echo "== supabase rpc_login_resolve =="
-          curl -sS -X POST "https://gveolvfdzxasfsjqxuub.supabase.co/rest/v1/rpc/rpc_login_resolve" \
-            -H "apikey: $ANON" -H "Authorization: Bearer $ANON" -H "Content-Type: application/json" \
-            -d '{"p_login_no":"1001"}' | head -c 400; echo
-          echo "== supabase password login 1001/1234 =="
-          curl -sS -X POST "https://gveolvfdzxasfsjqxuub.supabase.co/auth/v1/token?grant_type=password" \
-            -H "apikey: $ANON" -H "Content-Type: application/json" \
-            -d '{"email":"owner@loma.local","password":"1234"}' | head -c 250; echo
-      - name: publish log to smoke-logs branch
+          echo "== anonymous =="
+          for p in / /login /dashboard; do
+            printf '%s -> ' "$p"
+            curl -sS -o /dev/null -w 'status=%{http_code} loc=%{redirect_url}\n' "$SITE$p" || echo ERR
+          done
+          cat > /tmp/mkcookie.mjs <<'JS'
+          const ANON = process.env.ANON, SUPA = process.env.SUPA;
+          const r = await fetch(`${SUPA}/auth/v1/token?grant_type=password`, {
+            method: 'POST',
+            headers: { apikey: ANON, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: process.env.LOGIN_EMAIL, password: process.env.LOGIN_PASS }),
+          });
+          const s = await r.json();
+          if (!s.access_token) { console.log('AUTH_FAIL', JSON.stringify(s).slice(0, 300)); process.exit(0); }
+          const session = {
+            access_token: s.access_token, token_type: s.token_type, expires_in: s.expires_in,
+            expires_at: s.expires_at, refresh_token: s.refresh_token, user: s.user,
+          };
+          const value = 'base64-' + Buffer.from(JSON.stringify(session)).toString('base64url');
+          console.log('sb-gveolvfdzxasfsjqxuub-auth-token=' + value);
+          JS
+          for pair in "owner@loma.local:1234:1001" "seller@loma.local:1234:1002" "storekeeper@loma.local:1234:1003"; do
+            EMAIL=${pair%%:*}; REST=${pair#*:}; PASS=${REST%%:*}; TAG=${REST#*:}
+            echo "===== user $TAG ($EMAIL) ====="
+            LOGIN_EMAIL=$EMAIL LOGIN_PASS=$PASS node /tmp/mkcookie.mjs > /tmp/cookie_$TAG.txt
+            head -c 60 /tmp/cookie_$TAG.txt; echo
+            COOKIE=$(head -1 /tmp/cookie_$TAG.txt)
+            case "$COOKIE" in
+              AUTH_FAIL*) continue;;
+            esac
+            for p in / /dashboard /cashier /products /inventory /purchases /suppliers /deliveries /shifts /reports /invoices /customers /expenses /users /audit; do
+              printf '%-12s ' "$p"
+              curl -sS -o /tmp/p.html -w 'status=%{http_code} ' -H "Cookie: $COOKIE" "$SITE$p" || echo ERR
+              if grep -q 'Application error' /tmp/p.html; then echo -n 'APP_ERROR '; fi
+              D=$(grep -o 'Digest: [0-9]*' /tmp/p.html | head -1); [ -n "$D" ] && echo -n "$D "
+              T=$(grep -oE 'class="[^"]*text-lg font-bold[^"]*">[^<]{2,40}' /tmp/p.html | head -1)
+              [ -n "$T" ] && echo -n "h1=$T "
+              echo
+            done
+          done
+      - name: publish log
         run: |
           git config user.name smoke-bot
           git config user.email smoke@local
