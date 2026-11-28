@@ -59,7 +59,7 @@ const anon = createClient(SUPABASE_URL, ANON_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
-const PASSWORD = 'Loma@2026';
+const PASSWORD = '1234';
 let passed = 0;
 let failed = 0;
 const results = [];

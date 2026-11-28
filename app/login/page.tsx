@@ -74,7 +74,7 @@ function LoginForm() {
               className="input"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
+              placeholder="••••"
             />
           </div>
 
@@ -92,6 +92,8 @@ function LoginForm() {
 
         <p className="mt-5 text-center text-xs text-olive-500 dark:text-olive-400">
           حسابات تجريبية: owner@loma.local · seller@loma.local · storekeeper@loma.local
+          <br />
+          كلمة المرور: <span className="font-bold text-olive-700 dark:text-olive-300">1234</span>
         </p>
       </div>
 

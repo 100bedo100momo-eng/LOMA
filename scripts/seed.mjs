@@ -22,7 +22,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
-const DEMO_PASSWORD = 'Loma@2026';
+const DEMO_PASSWORD = '1234';
 
 const USERS = [
   { email: 'owner@loma.local',   role: 'owner',       fullName: 'المالك / المدير', phone: '01000000001' },

@@ -147,7 +147,7 @@ export const closeShiftSchema = z.object({
 /** إدارة المستخدمين (المالك) */
 export const createUserSchema = z.object({
   email: z.string().email('بريد غير صالح').max(150),
-  password: z.string().min(8, 'كلمة المرور يجب أن تكون 8 أحرف على الأقل').max(128),
+  password: z.string().min(4, 'كلمة المرور يجب أن تكون 4 أحرف على الأقل').max(128),
   role: z.enum(['seller', 'storekeeper', 'owner']),
   full_name: z.string().max(100).nullable().optional(),
   phone: z.string().max(30).nullable().optional(),
