@@ -43,13 +43,15 @@ export default async function DiagPage() {
 
   const results = [];
   for (const t of TESTS) {
-    // 1) تحويل الرقم إلى بريد
+    // 1) تحويل الرقم إلى بريد + user_id
     const { data: resolved, error: resolveError } = await anon.rpc('rpc_login_resolve', {
       p_login_no: t.login,
     });
-    const email = resolved && Array.isArray(resolved) && resolved.length > 0
-      ? resolved[0].email
+    const row = resolved && Array.isArray(resolved) && resolved.length > 0
+      ? resolved[0]
       : null;
+    const email = row?.email ?? null;
+    const uid = row?.user_id ?? null;
 
     // 2) محاولة sign-in كما هو (قبل إعادة التعيين)
     const before = email
@@ -58,22 +60,13 @@ export default async function DiagPage() {
 
     // 3) إعادة تعيين كلمة المرور عبر GoTrue admin API (يُولِّد hash متوافقاً)
     let resetMsg = 'not_attempted';
-    if (email) {
-      // احصل على id من auth.users عبر service role
-      const { data: uData, error: uErr } = await admin
-        .from('auth.users')
-        .select('id,email')
-        .eq('email', email)
-        .maybeSingle();
-      const uid = (uData as { id?: string } | null)?.id;
-      if (uid) {
-        const { error: resetError } = await admin.auth.admin.updateUserById(uid, {
-          password: t.pw,
-        });
-        resetMsg = resetError ? `reset_err: ${resetError.message}` : 'reset_ok';
-      } else {
-        resetMsg = `no_user (${uErr?.message ?? '?'})`;
-      }
+    if (uid) {
+      const { error: resetError } = await admin.auth.admin.updateUserById(uid, {
+        password: t.pw,
+      });
+      resetMsg = resetError ? `reset_err: ${resetError.message}` : 'reset_ok';
+    } else {
+      resetMsg = `no_uid (email=${email ?? 'null'})`;
     }
 
     // 4) محاولة sign-in بعد إعادة التعيين
