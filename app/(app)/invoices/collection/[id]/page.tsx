@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { requireRole, OWNER_SELLER } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
-import { InvoiceToolbar } from '@/components/InvoiceToolbar';
+import { InvoiceToolbar, InvoiceBottomActions } from '@/components/InvoiceToolbar';
 import { formatDateTime, formatMoney } from '@/lib/format';
 import type { Collection } from '@/lib/types';
 
@@ -73,7 +73,10 @@ export default async function CollectionInvoicePage({
         label={label}
         canDelete={profile.role === 'owner'}
         autoPrint={sp.print === '1'}
+        pageSize="a4"
         backHref="/invoices"
+        otherHref={`/invoices/collection/${collection.id}/receipt${sp.print === '1' ? '?print=1' : ''}`}
+        otherLabel="🧾 إيصال حراري ٨٠ مم"
       />
 
       <div className="overflow-x-auto">
@@ -150,6 +153,12 @@ export default async function CollectionInvoicePage({
           </footer>
         </div>
       </div>
+
+      <InvoiceBottomActions
+        a4Href={`/invoices/collection/${collection.id}?print=1`}
+        thermalHref={`/invoices/collection/${collection.id}/receipt?print=1`}
+        backHref="/invoices"
+      />
     </div>
   );
 }

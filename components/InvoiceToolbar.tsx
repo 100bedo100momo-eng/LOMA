@@ -8,19 +8,25 @@ import { ActionError } from '@/lib/errors';
 
 const A4_STYLE_ID = 'loma-a4-print';
 
-/** يضبط مقاس ورق الطباعة على A4 (حجم الفاتورة الطبيعي) أثناء عرض الفاتورة فقط */
-function useA4PrintSetup(autoPrint: boolean) {
+/**
+ * يضبط مقاس ورق الطباعة: A4 للفاتورة، أو الإعداد الافتراضي (٨٠ مم) للإيصال الحراري.
+ * ثم يفتح نافذة الطباعة تلقائياً عند ?print=1.
+ */
+function usePrintSetup(pageSize: 'a4' | 'default', autoPrint: boolean) {
   useEffect(() => {
-    let el = document.getElementById(A4_STYLE_ID) as HTMLStyleElement | null;
-    if (!el) {
-      el = document.createElement('style');
-      el.id = A4_STYLE_ID;
-      el.textContent =
-        '@media print { @page { size: A4 portrait; margin: 10mm; } html, body { background: #fff !important; } }';
-      document.head.appendChild(el);
+    let el: HTMLStyleElement | null = null;
+    if (pageSize === 'a4') {
+      el = document.getElementById(A4_STYLE_ID) as HTMLStyleElement | null;
+      if (!el) {
+        el = document.createElement('style');
+        el.id = A4_STYLE_ID;
+        el.textContent =
+          '@media print { @page { size: A4 portrait; margin: 10mm; } html, body { background: #fff !important; } }';
+        document.head.appendChild(el);
+      }
     }
     if (autoPrint) {
-      const timer = setTimeout(() => window.print(), 700);
+      const timer = setTimeout(() => window.print(), 900);
       return () => {
         clearTimeout(timer);
         el?.remove();
@@ -29,7 +35,7 @@ function useA4PrintSetup(autoPrint: boolean) {
     return () => {
       el?.remove();
     };
-  }, [autoPrint]);
+  }, [pageSize, autoPrint]);
 }
 
 async function runDelete(kind: 'sale' | 'collection', id: string, label: string) {
@@ -89,7 +95,12 @@ export function DeleteInvoiceButton({
   );
 }
 
-/** شريط أدوات الفاتورة: تصدير PDF + رجوع + حذف (للمالك) — لا يُطبع مع الورقة */
+export type InvoiceKind = 'sale' | 'collection';
+
+/**
+ * شريط أدوات الفاتورة: طباعة هذه الصفحة + نوع التصدير الآخر (A4 / إيصال حراري)
+ * + رجوع + حذف (للمالك). الشريط لا يُطبع مع الورقة.
+ */
 export function InvoiceToolbar({
   kind,
   id,
@@ -97,30 +108,72 @@ export function InvoiceToolbar({
   canDelete,
   autoPrint = false,
   backHref = '/invoices',
+  pageSize = 'a4',
+  otherHref,
+  otherLabel,
 }: {
-  kind: 'sale' | 'collection';
+  kind: InvoiceKind;
   id: string;
   label: string;
   canDelete: boolean;
   autoPrint?: boolean;
   backHref?: string;
+  pageSize?: 'a4' | 'default';
+  otherHref?: string;
+  otherLabel?: string;
 }) {
-  useA4PrintSetup(autoPrint);
+  usePrintSetup(pageSize, autoPrint);
 
   return (
-    <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-olive-200 bg-white/80 p-3 backdrop-blur dark:border-olive-800 dark:bg-olive-950/70">
+    <div className="no-print flex flex-col gap-2 rounded-2xl border border-olive-200 bg-white/80 p-3 backdrop-blur dark:border-olive-800 dark:bg-olive-950/70">
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => window.print()} className="btn-primary">
-          📄 تصدير PDF / طباعة
+          🖨 طباعة الفاتورة
         </button>
+        {otherHref && (
+          <Link
+            href={otherHref}
+            target="_blank"
+            className="btn-ghost border border-olive-300 dark:border-olive-700"
+          >
+            {otherLabel || 'تصدير بصيغة أخرى'}
+          </Link>
+        )}
         <Link href={backHref} className="btn-ghost border border-olive-200 dark:border-olive-800">
           رجوع للفواتير
         </Link>
         {canDelete && <DeleteInvoiceButton kind={kind} id={id} label={label} redirectTo={backHref} />}
       </div>
       <p className="text-[11px] text-olive-500 dark:text-olive-400">
-        في نافذة الطباعة اختر الوجهة «حفظ بصيغة PDF» — المقاس A4
+        {pageSize === 'a4'
+          ? 'الفاتورة بمقاس A4 — في نافذة الطباعة اختر الوجهة «حفظ بصيغة PDF».'
+          : 'إيصال حراري ٨٠ مم — نفس إيصال الكاشير.'}
       </p>
+    </div>
+  );
+}
+
+/** أزرار أسفل الفاتورة (متاحة على الموبايل بدون الرجوع لأعلى الصفحة) */
+export function InvoiceBottomActions({
+  a4Href,
+  thermalHref,
+  backHref = '/invoices',
+}: {
+  a4Href: string;
+  thermalHref: string;
+  backHref?: string;
+}) {
+  return (
+    <div className="no-print flex flex-wrap items-center justify-center gap-2">
+      <Link href={a4Href} target="_blank" className="btn-primary">
+        📄 تصدير PDF (A4)
+      </Link>
+      <Link href={thermalHref} target="_blank" className="btn-ghost border border-olive-300 dark:border-olive-700">
+        🧾 إيصال حراري
+      </Link>
+      <Link href={backHref} className="btn-ghost border border-olive-200 dark:border-olive-800">
+        رجوع للفواتير
+      </Link>
     </div>
   );
 }

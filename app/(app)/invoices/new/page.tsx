@@ -52,6 +52,11 @@ export default function NewInvoicePage() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [saving, setSaving] = useState(false);
+  // آخر فاتورة صدرت — لعرض أزرار الطباعة فوراً
+  const [lastSale, setLastSale] = useState<{ id: string; invoice_no: number | string; total: number } | null>(null);
+  const [lastCollection, setLastCollection] = useState<{ id: string; collection_no: string; amount: number } | null>(
+    null
+  );
 
   // ===== فاتورة بيع (استخراج) =====
   const [lines, setLines] = useState<SaleLine[]>([{ ...EMPTY_LINE }]);
@@ -125,6 +130,7 @@ export default function NewInvoicePage() {
   const submitSale = async () => {
     setError('');
     setSuccess('');
+    setLastSale(null);
     const items = lines
       .filter((line) => line.product_id && Number(line.quantity) > 0)
       .map((line) => ({
@@ -167,6 +173,13 @@ export default function NewInvoicePage() {
           res?.total ?? total
         )}${change > 0 ? ` — الباقي للعميل ${formatMoney(change)}` : ''}`
       );
+      if (res?.sale_id) {
+        setLastSale({
+          id: String(res.sale_id),
+          invoice_no: res.invoice_no ?? '',
+          total: Number(res.total ?? total),
+        });
+      }
       setLines([{ ...EMPTY_LINE }]);
       setDiscount('');
       setPaid('');
@@ -184,6 +197,7 @@ export default function NewInvoicePage() {
   const submitCollection = async () => {
     setError('');
     setSuccess('');
+    setLastCollection(null);
     setSaving(true);
     try {
       const res = await createCollectionAction({
@@ -194,6 +208,13 @@ export default function NewInvoicePage() {
         note: note.trim() || null,
       });
       setSuccess(`تم تسجيل فاتورة التحصيل ${res.collection_no} بمبلغ ${formatMoney(Number(amount))}`);
+      if (res?.id) {
+        setLastCollection({
+          id: String(res.id),
+          collection_no: String(res.collection_no ?? ''),
+          amount: Number(amount),
+        });
+      }
       setAmount('');
       setNote('');
       setCustomerName('');
@@ -247,6 +268,73 @@ export default function NewInvoicePage() {
 
       {error && <Notice type="error">{error}</Notice>}
       {success && <Notice type="success">{success}</Notice>}
+
+      {lastSale && (
+        <div className="card border-2 border-olive-300 p-4 dark:border-olive-700">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold text-olive-500 dark:text-olive-400">آخر فاتورة صدرت</p>
+              <p className="text-lg font-extrabold text-olive-800 dark:text-olive-50">
+                فاتورة #{lastSale.invoice_no} — {formatMoney(lastSale.total)}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href={`/invoices/${lastSale.id}?print=1`}
+                target="_blank"
+                className="btn-primary !py-2 text-xs"
+              >
+                🖨 طباعة الفاتورة
+              </Link>
+              <Link
+                href={`/invoices/${lastSale.id}/receipt?print=1`}
+                target="_blank"
+                className="btn-ghost border border-olive-300 !py-2 text-xs dark:border-olive-700"
+              >
+                🧾 إيصال حراري
+              </Link>
+              <Link href={`/invoices/${lastSale.id}`} className="btn-ghost border border-olive-200 !py-2 text-xs dark:border-olive-800">
+                انتقل لصفحة طباعة الفاتورة
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {lastCollection && (
+        <div className="card border-2 border-olive-300 p-4 dark:border-olive-700">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold text-olive-500 dark:text-olive-400">آخر فاتورة تحصيل</p>
+              <p className="text-lg font-extrabold text-olive-800 dark:text-olive-50">
+                {lastCollection.collection_no} — {formatMoney(lastCollection.amount)}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href={`/invoices/collection/${lastCollection.id}?print=1`}
+                target="_blank"
+                className="btn-primary !py-2 text-xs"
+              >
+                🖨 طباعة الفاتورة
+              </Link>
+              <Link
+                href={`/invoices/collection/${lastCollection.id}/receipt?print=1`}
+                target="_blank"
+                className="btn-ghost border border-olive-300 !py-2 text-xs dark:border-olive-700"
+              >
+                🧾 إيصال حراري
+              </Link>
+              <Link
+                href={`/invoices/collection/${lastCollection.id}`}
+                className="btn-ghost border border-olive-200 !py-2 text-xs dark:border-olive-800"
+              >
+                انتقل لصفحة طباعة الفاتورة
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
 
       {tab === 'sale' ? (
         <div className="card flex flex-col gap-3 p-5">

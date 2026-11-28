@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { requireRole, OWNER_SELLER } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
 import { InvoiceSheet } from '@/components/InvoiceSheet';
-import { InvoiceToolbar } from '@/components/InvoiceToolbar';
+import { InvoiceToolbar, InvoiceBottomActions } from '@/components/InvoiceToolbar';
 import type { Sale, SaleItem } from '@/lib/types';
 
 export const metadata = { title: 'فاتورة — لوما' };
@@ -28,15 +28,17 @@ export default async function InvoiceDetailPage({
   if (!UUID_RE.test(id)) notFound();
 
   const { data } = await supabaseServer.rpc('rpc_get_sale_for_receipt', { p_sale_id: id });
-  const row = (Array.isArray(data) ? data[0] : data) as
-    | { sale: Sale; items: SaleItem[] | null }
+
+  // الدالة ترجع جدولاً بعمود واحد (sale) قيمته { sale: {...}, items: [...] }
+  const raw = (Array.isArray(data) ? data[0] : data) as
+    | { sale?: { sale?: Sale; items?: SaleItem[] | null } }
     | null
     | undefined;
+  const payload = raw?.sale;
+  const sale = payload?.sale;
+  const items = payload?.items ?? [];
 
-  if (!row?.sale) notFound();
-
-  const sale = row.sale;
-  const items = row.items ?? [];
+  if (!sale?.id) notFound();
 
   const { data: seller } = await supabaseServer
     .from('profiles')
@@ -46,6 +48,7 @@ export default async function InvoiceDetailPage({
 
   const sellerName = (seller?.full_name as string | null) || '—';
   const label = `فاتورة #${sale.invoice_no}`;
+  const autoPrint = sp.print === '1';
 
   return (
     <div className="flex flex-col gap-4">
@@ -66,13 +69,22 @@ export default async function InvoiceDetailPage({
         id={sale.id}
         label={label}
         canDelete={profile.role === 'owner'}
-        autoPrint={sp.print === '1'}
+        autoPrint={autoPrint}
+        pageSize="a4"
         backHref="/invoices"
+        otherHref={`/invoices/${sale.id}/receipt${autoPrint ? '?print=1' : ''}`}
+        otherLabel="🧾 إيصال حراري ٨٠ مم"
       />
 
       <div className="overflow-x-auto">
         <InvoiceSheet sale={sale} items={items} sellerName={sellerName} />
       </div>
+
+      <InvoiceBottomActions
+        a4Href={`/invoices/${sale.id}?print=1`}
+        thermalHref={`/invoices/${sale.id}/receipt?print=1`}
+        backHref="/invoices"
+      />
     </div>
   );
 }

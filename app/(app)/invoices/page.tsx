@@ -178,6 +178,12 @@ export default async function InvoicesPage({
                         >
                           📄 PDF
                         </Link>
+                        <Link
+                          href={`/invoices/${s.id}/receipt`}
+                          className="rounded-lg border border-olive-200 px-2.5 py-1 text-xs font-semibold text-olive-700 hover:bg-olive-100 dark:border-olive-800 dark:text-olive-200 dark:hover:bg-olive-900/50"
+                        >
+                          🧾
+                        </Link>
                         <DeleteInvoiceButton kind="sale" id={s.id} label={`فاتورة #${s.invoice_no}`} />
                       </div>
                     </td>
@@ -227,6 +233,12 @@ export default async function InvoicesPage({
                           className="rounded-lg border border-olive-200 px-2.5 py-1 text-xs font-semibold text-olive-700 hover:bg-olive-100 dark:border-olive-800 dark:text-olive-200 dark:hover:bg-olive-900/50"
                         >
                           📄 PDF
+                        </Link>
+                        <Link
+                          href={`/invoices/collection/${c.id}/receipt`}
+                          className="rounded-lg border border-olive-200 px-2.5 py-1 text-xs font-semibold text-olive-700 hover:bg-olive-100 dark:border-olive-800 dark:text-olive-200 dark:hover:bg-olive-900/50"
+                        >
+                          🧾
                         </Link>
                         <DeleteInvoiceButton
                           kind="collection"
