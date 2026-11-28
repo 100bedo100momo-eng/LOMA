@@ -25,6 +25,7 @@ export default async function DiagPage() {
   const anon = createClient(url, anonKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+
   const admin = createClient(url, svcKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
