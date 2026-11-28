@@ -1,7 +1,7 @@
 // مسار تشغيلي مؤقت لتشخيص دخول Loma — يُخرِج نتيجة الدخول كـ HTML نصي
 // لسهولة الاستدعاء. يُزال بعد الإصلاح.
 import { NextRequest, NextResponse } from 'next/server';
-import { supabase } from '@/lib/supabase/client';
+import { createClient } from '@supabase/supabase-js';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,6 +14,13 @@ function esc(s: unknown) {
 export async function GET(req: NextRequest) {
   const loginNo = req.nextUrl.searchParams.get('login') ?? '';
   const password = req.nextUrl.searchParams.get('pw') ?? '';
+
+  // عميل anon بسيط (صالح للخادم) — بدون حفظ session
+  const supabase = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    { auth: { persistSession: false, autoRefreshToken: false } },
+  );
 
   const parts: string[] = [];
 
