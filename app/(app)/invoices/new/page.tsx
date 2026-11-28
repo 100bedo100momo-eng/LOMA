@@ -1,17 +1,34 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase/client';
-import { createCollectionAction } from '@/lib/actions';
+import { createCollectionAction, createSaleAction } from '@/lib/actions';
 import { Notice, SubmitButton } from '@/components/ui';
-import { formatDateTime, formatMoney } from '@/lib/format';
+import { formatDateTime, formatMoney, formatWeight } from '@/lib/format';
 import type { Collection, PaymentMethod } from '@/lib/types';
 
 interface CustomerLite {
   id: string;
   name: string;
   balance: number;
+}
+
+interface ProductLite {
+  id: string;
+  name: string;
+  unit: 'kg' | 'piece';
+  price_sell: number;
+  stock: number;
+}
+
+interface SaleLine {
+  product_id: string;
+  name: string;
+  unit: 'kg' | 'piece';
+  price: string;
+  quantity: string;
+  stock: number;
 }
 
 const METHODS: { value: PaymentMethod; label: string }[] = [
@@ -22,24 +39,46 @@ const METHODS: { value: PaymentMethod; label: string }[] = [
   { value: 'credit', label: 'آجل' },
 ];
 
-/** فاتورة جديدة: استخراج (بيع) أو تحصيل (سداد) */
+const EMPTY_LINE: SaleLine = { product_id: '', name: '', unit: 'kg', price: '', quantity: '1', stock: 0 };
+
+/** فاتورة جديدة: استخراج (بيع منتجات بالكمية) أو تحصيل (سداد) */
 export default function NewInvoicePage() {
+  const [tab, setTab] = useState<'sale' | 'collect'>('sale');
+
+  // ===== بيانات مشتركة =====
   const [customers, setCustomers] = useState<CustomerLite[]>([]);
+  const [products, setProducts] = useState<ProductLite[]>([]);
   const [recent, setRecent] = useState<Collection[]>([]);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  // ===== فاتورة بيع (استخراج) =====
+  const [lines, setLines] = useState<SaleLine[]>([{ ...EMPTY_LINE }]);
+  const [discount, setDiscount] = useState('');
+  const [paid, setPaid] = useState('');
+  const [paidTouched, setPaidTouched] = useState(false);
+  const [saleMethod, setSaleMethod] = useState<PaymentMethod>('cash');
+  const [saleCustomerId, setSaleCustomerId] = useState('');
+  const [saleCustomer, setSaleCustomer] = useState('');
+
+  // ===== فاتورة تحصيل =====
   const [customerId, setCustomerId] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('cash');
   const [note, setNote] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
 
-  const selected = customers.find((c) => c.id === customerId) || null;
+  const selectedCustomer = customers.find((c) => c.id === customerId) || null;
 
   const load = useCallback(async () => {
-    const [{ data: rows }, { data: collections }] = await Promise.all([
+    const [{ data: rows }, { data: catalog }, { data: collections }] = await Promise.all([
       supabase.from('customers').select('id, name, balance').eq('archived', false).order('name'),
+      supabase
+        .from('products')
+        .select('id, name, unit, price_sell, stock')
+        .eq('archived', false)
+        .order('name'),
       supabase
         .from('collections')
         .select('id, collection_no, customer_name, amount, method, note, created_at')
@@ -47,6 +86,7 @@ export default function NewInvoicePage() {
         .limit(6),
     ]);
     setCustomers((rows ?? []) as unknown as CustomerLite[]);
+    setProducts((catalog ?? []) as unknown as ProductLite[]);
     setRecent((collections ?? []) as unknown as Collection[]);
   }, []);
 
@@ -54,7 +94,94 @@ export default function NewInvoicePage() {
     load();
   }, [load]);
 
-  const submit = async () => {
+  const subtotal = useMemo(
+    () => lines.reduce((sum, line) => sum + (Number(line.quantity) || 0) * (Number(line.price) || 0), 0),
+    [lines]
+  );
+  const discountValue = Math.min(Number(discount) || 0, subtotal);
+  const total = Math.max(subtotal - discountValue, 0);
+  const paidValue = saleMethod === 'credit' ? 0 : paidTouched ? Number(paid) || 0 : total;
+  const change = Math.max(paidValue - total, 0);
+
+  const setLine = (index: number, patch: Partial<SaleLine>) => {
+    setLines((prev) => prev.map((line, i) => (i === index ? { ...line, ...patch } : line)));
+  };
+
+  const pickProduct = (index: number, productId: string) => {
+    const product = products.find((p) => p.id === productId);
+    if (!product) {
+      setLine(index, { product_id: '', name: '', price: '', stock: 0 });
+      return;
+    }
+    setLine(index, {
+      product_id: product.id,
+      name: product.name,
+      unit: product.unit,
+      price: String(product.price_sell ?? ''),
+      stock: Number(product.stock ?? 0),
+    });
+  };
+
+  const submitSale = async () => {
+    setError('');
+    setSuccess('');
+    const items = lines
+      .filter((line) => line.product_id && Number(line.quantity) > 0)
+      .map((line) => ({
+        product_id: line.product_id,
+        quantity: Number(line.quantity),
+        unit_price: Number(line.price) || 0,
+      }));
+    if (items.length === 0) {
+      setError('اختر صنفاً واحداً على الأقل بالكمية');
+      return;
+    }
+    const over = lines.find((line) => line.product_id && Number(line.quantity) > line.stock);
+    if (over) {
+      setError(`${over.name}: الكمية المطلوبة أكبر من المخزون (${formatWeight(over.stock)})`);
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const { data: userData } = await supabase.auth.getUser();
+      const userId = userData?.user?.id;
+      if (!userId) throw new Error('يجب تسجيل الدخول أولاً');
+
+      const res = await createSaleAction({
+        idempotency_key: `${userId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        seller_id: userId,
+        customer_id: saleCustomerId || null,
+        customer_name: saleCustomerId ? null : saleCustomer.trim() || null,
+        is_credit: saleMethod === 'credit',
+        items,
+        discount: discountValue,
+        paid_amount: saleMethod === 'credit' ? 0 : paidValue,
+        payments: saleMethod === 'credit' ? [] : [{ method: saleMethod, amount: paidValue }],
+        payment_method: saleMethod,
+        note: null,
+      });
+
+      setSuccess(
+        `تم إصدار فاتورة استخراج رقم ${res?.invoice_no ?? ''} بإجمالي ${formatMoney(
+          res?.total ?? total
+        )}${change > 0 ? ` — الباقي للعميل ${formatMoney(change)}` : ''}`
+      );
+      setLines([{ ...EMPTY_LINE }]);
+      setDiscount('');
+      setPaid('');
+      setPaidTouched(false);
+      setSaleCustomer('');
+      setSaleCustomerId('');
+      await load();
+    } catch (e) {
+      setError((e as Error).message || 'فشل إصدار الفاتورة');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const submitCollection = async () => {
     setError('');
     setSuccess('');
     setSaving(true);
@@ -81,127 +208,319 @@ export default function NewInvoicePage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <h1 className="text-2xl font-extrabold text-olive-800 dark:text-olive-50">فاتورة جديدة</h1>
-        <p className="text-sm text-olive-500 dark:text-olive-400">اختر نوع الفاتورة: استخراج (بيع) أو تحصيل (سداد)</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold text-olive-800 dark:text-olive-50">فاتورة جديدة</h1>
+          <p className="text-sm text-olive-500 dark:text-olive-400">
+            استخراج (بيع منتجات بالكمية) أو تحصيل (استلام مبلغ من عميل)
+          </p>
+        </div>
+        <Link href="/cashier" className="btn-secondary !py-2 text-xs">
+          شاشة الكاشير الكاملة ←
+        </Link>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Link
-          href="/cashier"
-          className="card flex flex-col gap-1 border-olive-300 p-4 transition hover:border-olive-500 dark:border-olive-800"
-        >
-          <span className="text-lg font-extrabold text-olive-800 dark:text-olive-50">فاتورة استخراج (بيع)</span>
-          <span className="text-xs text-olive-500 dark:text-olive-400">
-            خروج أصناف من المحل وعمل فاتورة بيع من شاشة الكاشير
-          </span>
-          <span className="mt-2 text-sm font-semibold text-olive-600 dark:text-olive-300">فتح الكاشير ←</span>
-        </Link>
-        <div className="card flex flex-col gap-1 border-2 border-olive-500 p-4">
-          <span className="text-lg font-extrabold text-olive-800 dark:text-olive-50">فاتورة تحصيل (سداد)</span>
-          <span className="text-xs text-olive-500 dark:text-olive-400">
-            استلام مبلغ من عميل — يُخصم من رصيده ويصل إشعار للمالك
-          </span>
-          <span className="mt-2 text-sm font-semibold text-olive-600 dark:text-olive-300">النموذج بالأسفل ↓</span>
-        </div>
+      {/* اختيار نوع الفاتورة */}
+      <div className="flex gap-1 rounded-xl bg-olive-100 p-1 dark:bg-olive-900/40">
+        {[
+          ['sale', 'فاتورة استخراج (بيع)'],
+          ['collect', 'فاتورة تحصيل (سداد)'],
+        ].map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            onClick={() => {
+              setTab(value as 'sale' | 'collect');
+              setError('');
+              setSuccess('');
+            }}
+            className={`flex-1 rounded-lg px-3 py-2 text-xs font-bold transition ${
+              tab === value
+                ? 'bg-olive-600 text-white shadow-sm'
+                : 'text-olive-600 hover:bg-olive-200/60 dark:text-olive-300'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
       {error && <Notice type="error">{error}</Notice>}
       {success && <Notice type="success">{success}</Notice>}
 
-      <div className="card flex flex-col gap-3 p-5">
-        <h2 className="text-sm font-bold text-olive-800 dark:text-olive-50">بيانات التحصيل</h2>
+      {tab === 'sale' ? (
+        <div className="card flex flex-col gap-3 p-5">
+          <h2 className="text-sm font-bold text-olive-800 dark:text-olive-50">أصناف الفاتورة</h2>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label className="label" htmlFor="collectionCustomer">
-              العميل
-            </label>
-            <select
-              id="collectionCustomer"
-              className="input"
-              value={customerId}
-              onChange={(e) => setCustomerId(e.target.value)}
+          <div className="flex flex-col gap-2">
+            {lines.map((line, index) => {
+              const lineTotal = (Number(line.quantity) || 0) * (Number(line.price) || 0);
+              return (
+                <div key={index} className="rounded-xl border border-olive-100 p-2 dark:border-olive-900/60">
+                  <div className="grid grid-cols-12 items-end gap-2">
+                    <div className="col-span-12 sm:col-span-5">
+                      <label className="label">المنتج</label>
+                      <select
+                        className="input"
+                        value={line.product_id}
+                        onChange={(e) => pickProduct(index, e.target.value)}
+                      >
+                        <option value="">— اختر منتجاً —</option>
+                        {products.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} — {formatMoney(p.price_sell)} ({p.unit === 'kg' ? 'كجم' : 'قطعة'})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="col-span-4 sm:col-span-2">
+                      <label className="label">الكمية</label>
+                      <input
+                        className="input"
+                        inputMode="decimal"
+                        value={line.quantity}
+                        onChange={(e) => setLine(index, { quantity: e.target.value })}
+                      />
+                    </div>
+                    <div className="col-span-4 sm:col-span-2">
+                      <label className="label">السعر</label>
+                      <input
+                        className="input"
+                        inputMode="decimal"
+                        value={line.price}
+                        onChange={(e) => setLine(index, { price: e.target.value })}
+                      />
+                    </div>
+                    <div className="col-span-4 sm:col-span-3 flex items-center gap-2">
+                      <div className="flex-1 rounded-lg bg-olive-50 px-2 py-1.5 text-xs font-bold text-olive-700 dark:bg-olive-900/30 dark:text-olive-200">
+                        {formatMoney(lineTotal)}
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-secondary !px-2 !py-1.5 text-xs"
+                        onClick={() => setLines((prev) => prev.filter((_, i) => i !== index))}
+                        disabled={lines.length === 1}
+                        aria-label="حذف الصنف"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                  {line.product_id && (
+                    <p className="mt-1 text-[11px] text-olive-400">
+                      المتاح في المخزون: {formatWeight(line.stock)}
+                      {Number(line.quantity) > line.stock && (
+                        <span className="text-red-600"> — الكمية أكبر من المتاح</span>
+                      )}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+            <button
+              type="button"
+              className="btn-ghost self-start !px-2 !py-1 text-xs"
+              onClick={() => setLines((prev) => [...prev, { ...EMPTY_LINE }])}
             >
-              <option value="">— بدون عميل مسجّل —</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                  {Number(c.balance) > 0 ? ` — مستحق ${formatMoney(c.balance)}` : ''}
-                </option>
-              ))}
-            </select>
-            {selected && (
-              <p className="mt-1 text-xs text-olive-500 dark:text-olive-400">
-                الرصيد المستحق: <span className="font-bold">{formatMoney(selected.balance)}</span>
-              </p>
-            )}
+              + إضافة منتج آخر
+            </button>
           </div>
-          {!customerId && (
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <label className="label" htmlFor="collectionName">
-                اسم العميل (اختياري)
+              <label className="label" htmlFor="saleCustomer">
+                العميل (اختياري)
+              </label>
+              <select
+                id="saleCustomer"
+                className="input"
+                value={saleCustomerId}
+                onChange={(e) => setSaleCustomerId(e.target.value)}
+              >
+                <option value="">— عميل نقدي / غير مسجّل —</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                    {Number(c.balance) > 0 ? ` — مستحق ${formatMoney(c.balance)}` : ''}
+                  </option>
+                ))}
+              </select>
+              {!saleCustomerId && (
+                <input
+                  className="input mt-1"
+                  value={saleCustomer}
+                  onChange={(e) => setSaleCustomer(e.target.value)}
+                  placeholder="اسم العميل إن أردت"
+                />
+              )}
+            </div>
+            <div>
+              <label className="label" htmlFor="saleDiscount">
+                خصم
               </label>
               <input
-                id="collectionName"
+                id="saleDiscount"
                 className="input"
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="اسم غير مسجّل"
+                inputMode="decimal"
+                value={discount}
+                onChange={(e) => setDiscount(e.target.value)}
+                placeholder="0.00"
               />
             </div>
-          )}
+            <div>
+              <label className="label" htmlFor="saleMethod">
+                طريقة الدفع
+              </label>
+              <select
+                id="saleMethod"
+                className="input"
+                value={saleMethod}
+                onChange={(e) => setSaleMethod(e.target.value as PaymentMethod)}
+              >
+                {METHODS.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label className="label" htmlFor="salePaid">
+                المدفوع
+              </label>
+              <input
+                id="salePaid"
+                className="input"
+                inputMode="decimal"
+                value={saleMethod === 'credit' ? '0' : paidTouched ? paid : String(total || '')}
+                onChange={(e) => {
+                  setPaidTouched(true);
+                  setPaid(e.target.value);
+                }}
+                disabled={saleMethod === 'credit'}
+              />
+            </div>
+            <div>
+              <label className="label">الإجمالي</label>
+              <div className="input !bg-olive-50 font-extrabold text-olive-800 dark:!bg-olive-900/30 dark:text-olive-50">
+                {formatMoney(total)}
+              </div>
+            </div>
+            <div>
+              <label className="label">الباقي للعميل</label>
+              <div className="input !bg-olive-50 font-extrabold text-green-700 dark:!bg-olive-900/30 dark:text-green-400">
+                {formatMoney(change)}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between border-t border-olive-200 pt-3 dark:border-olive-800">
+            <span className="text-xs text-olive-500 dark:text-olive-400">
+              عدد الأصناف: {lines.filter((l) => l.product_id).length}
+            </span>
+            <SubmitButton loading={saving} onClick={submitSale} type="button" disabled={total <= 0}>
+              إصدار فاتورة الاستخراج
+            </SubmitButton>
+          </div>
+        </div>
+      ) : (
+        <div className="card flex flex-col gap-3 p-5">
+          <h2 className="text-sm font-bold text-olive-800 dark:text-olive-50">بيانات التحصيل</h2>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="label" htmlFor="collectionCustomer">
+                العميل
+              </label>
+              <select
+                id="collectionCustomer"
+                className="input"
+                value={customerId}
+                onChange={(e) => setCustomerId(e.target.value)}
+              >
+                <option value="">— بدون عميل مسجّل —</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                    {Number(c.balance) > 0 ? ` — مستحق ${formatMoney(c.balance)}` : ''}
+                  </option>
+                ))}
+              </select>
+              {selectedCustomer && (
+                <p className="mt-1 text-xs text-olive-500 dark:text-olive-400">
+                  الرصيد المستحق: <span className="font-bold">{formatMoney(selectedCustomer.balance)}</span>
+                </p>
+              )}
+            </div>
+            {!customerId && (
+              <div>
+                <label className="label" htmlFor="collectionName">
+                  اسم العميل (اختياري)
+                </label>
+                <input
+                  id="collectionName"
+                  className="input"
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  placeholder="اسم غير مسجّل"
+                />
+              </div>
+            )}
+            <div>
+              <label className="label" htmlFor="collectionAmount">
+                المبلغ
+              </label>
+              <input
+                id="collectionAmount"
+                className="input"
+                inputMode="decimal"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="0.00"
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="collectionMethod">
+                طريقة الدفع
+              </label>
+              <select
+                id="collectionMethod"
+                className="input"
+                value={method}
+                onChange={(e) => setMethod(e.target.value as PaymentMethod)}
+              >
+                {METHODS.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           <div>
-            <label className="label" htmlFor="collectionAmount">
-              المبلغ
+            <label className="label" htmlFor="collectionNote">
+              ملاحظات
             </label>
             <input
-              id="collectionAmount"
+              id="collectionNote"
               className="input"
-              inputMode="decimal"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              placeholder="0.00"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="مثال: سداد جزء من حساب آجل"
             />
           </div>
-          <div>
-            <label className="label" htmlFor="collectionMethod">
-              طريقة الدفع
-            </label>
-            <select
-              id="collectionMethod"
-              className="input"
-              value={method}
-              onChange={(e) => setMethod(e.target.value as PaymentMethod)}
-            >
-              {METHODS.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
+
+          <div className="flex justify-end">
+            <SubmitButton loading={saving} onClick={submitCollection} type="button" disabled={!(Number(amount) > 0)}>
+              حفظ فاتورة التحصيل
+            </SubmitButton>
           </div>
         </div>
-
-        <div>
-          <label className="label" htmlFor="collectionNote">
-            ملاحظات
-          </label>
-          <input
-            id="collectionNote"
-            className="input"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="مثال: سداد جزء من حساب آجل"
-          />
-        </div>
-
-        <div className="flex justify-end">
-          <SubmitButton loading={saving} onClick={submit} type="button" disabled={!(Number(amount) > 0)}>
-            حفظ فاتورة التحصيل
-          </SubmitButton>
-        </div>
-      </div>
+      )}
 
       {recent.length > 0 && (
         <div className="card p-5">
