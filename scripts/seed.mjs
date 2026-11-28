@@ -23,6 +23,10 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
 });
 
 const DEMO_PASSWORD = '1234';
+// GoTrue يشترط 6 أحرف فأكثر في createUser/updateUserById، لذا نُنشئ الحساب
+// بكلمة مرور انتقالية ثم نضبط كلمة المرور التجريبية (4 أرقام) عبر RPC
+// الذي يضع hash bcrypt صالحاً يقبلها sign-in.
+const BOOTSTRAP_PASSWORD = '123456';
 
 const USERS = [
   { loginNo: '1001', email: 'owner@loma.local',       role: 'owner',       fullName: 'المالك / المدير', phone: '01000000001' },
@@ -41,9 +45,10 @@ async function ensureUser(user) {
     userId = found.id;
     console.log(`موجود بالفعل: ${user.email}`);
   } else {
+    // كلمة مرور انتقالية (6 أحرف) لتجاوز تحقق GoTrue، ثم ضبط 1234 لاحقاً
     const { data, error } = await supabase.auth.admin.createUser({
       email: user.email,
-      password: DEMO_PASSWORD,
+      password: BOOTSTRAP_PASSWORD,
       email_confirmed_at: new Date().toISOString(),
       user_metadata: { full_name: user.fullName },
     });
@@ -53,6 +58,15 @@ async function ensureUser(user) {
     }
     userId = data.user.id;
     console.log(`تم إنشاء المستخدم: ${user.email}`);
+  }
+
+  // ضبط كلمة المرور التجريبية (4 أرقام) بهامش bcrypt صالح
+  const { error: pwError } = await supabase.rpc('rpc_set_user_password', {
+    p_uid: userId,
+    p_password: DEMO_PASSWORD,
+  });
+  if (pwError) {
+    console.error(`فشل كلمة المرور لـ ${user.email}:`, pwError.message);
   }
 
   // إنشاء/تحديث ملف الدور

@@ -1472,20 +1472,15 @@ $$;
 -- RPC 15: تحويل رقم الدخول إلى البريد الداخلي (للدخول بالعدد)
 -- ----------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.rpc_login_resolve(p_login_no text)
-RETURNS TABLE (email text)
-LANGUAGE plpgsql
+RETURNS TABLE (email text, user_id uuid)
+LANGUAGE sql
 SECURITY DEFINER
 SET search_path = public, auth, pg_temp
 AS $$
-DECLARE
-  v_email text;
-BEGIN
-  SELECT u.email INTO v_email
+  SELECT u.email, u.id
   FROM public.profiles p
   JOIN auth.users u ON u.id = p.id
   WHERE p.login_no = p_login_no AND p.active = true;
-  RETURN QUERY SELECT v_email;
-END;
 $$;
 
 -- ============================================================================
