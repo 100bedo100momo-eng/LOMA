@@ -1,40 +1,59 @@
-// مسار تشغيلي مؤقت لتشخيص دخول Loqa — يُرجَع التفاصيل الداخلية لتحديد
-// سبب رفض GoTrue لكلمة المرور. يُزال بعد الإصلاح.
+// مسار تشغيلي مؤقت لتشخيص دخول Loma — يُخرِج نتيجة الدخول كـ HTML نصي
+// لسهولة الاستدعاء. يُزال بعد الإصلاح.
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase/client';
 
 export const dynamic = 'force-dynamic';
 
+function esc(s: unknown) {
+  return String(s ?? '').replace(/[&<>"]/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string,
+  );
+}
+
 export async function GET(req: NextRequest) {
   const loginNo = req.nextUrl.searchParams.get('login') ?? '';
   const password = req.nextUrl.searchParams.get('pw') ?? '';
 
-  const steps: Record<string, unknown> = {};
+  const parts: string[] = [];
 
   const { data: resolved, error: resolveError } = await supabase.rpc('rpc_login_resolve', {
     p_login_no: loginNo,
   });
-  steps.resolve = { error: resolveError?.message ?? null, resolved };
+  parts.push(`<p>resolve_error: ${esc(resolveError?.message ?? null)}</p>`);
+  parts.push(`<p>resolved: ${esc(JSON.stringify(resolved))}</p>`);
 
   const email = resolved && Array.isArray(resolved) && resolved.length > 0
     ? resolved[0].email
     : null;
-  steps.email = email;
+  parts.push(`<p>email: ${esc(email)}</p>`);
 
   if (!email) {
-    return NextResponse.json({ steps, ok: false, reason: 'no_email' });
+    parts.push('<h2>RESULT: no_email</h2>');
+    return new NextResponse(parts.join('\n'), {
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+    });
   }
 
   const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
     email,
     password,
   });
-  steps.signIn = {
-    error: signInError ? { status: signInError.status, message: signInError.message } : null,
-    data: signInData
-      ? { user: { id: signInData.user?.id, email: signInData.user?.email }, session: !!signInData.session }
-      : null,
-  };
+  parts.push(
+    `<p>signin_error: ${esc(
+      signInError ? `${signInError.status} ${signInError.message}` : null,
+    )}</p>`,
+  );
+  parts.push(
+    `<p>signin_data: ${esc(
+      signInData
+        ? `user=${signInData.user?.email} session=${!!signInData.session}`
+        : null,
+    )}</p>`,
+  );
+  parts.push(`<h2>RESULT: ${signInError ? 'FAIL' : 'SUCCESS'}</h2>`);
 
-  return NextResponse.json({ steps, ok: !signInError });
+  return new NextResponse(parts.join('\n'), {
+    headers: { 'content-type': 'text/html; charset=utf-8' },
+  });
 }
