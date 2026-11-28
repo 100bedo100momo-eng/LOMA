@@ -48,6 +48,8 @@ jobs:
             case "$COOKIE" in
               AUTH_FAIL*) continue;;
             esac
+            echo "-- /invoices/new invoice type tabs --"
+            curl -sS -H "Cookie: $COOKIE" "$SITE/invoices/new" | grep -o 'فاتورة استخراج (بيع)\|فاتورة تحصيل (سداد)\|اختر منتجاً' | sort -u | head -5
             echo "-- mobile bar markup on /dashboard --"
             curl -sS -H "Cookie: $COOKIE" "$SITE/dashboard" | grep -o 'no-scrollbar\|snap-mandatory\|overscroll-x-contain' | sort -u | head -5
             for p in / /dashboard /cashier /products /inventory /purchases /suppliers /deliveries /shifts /reports /invoices /invoices/new /orders /notifications /password /customers /expenses /users /audit; do
