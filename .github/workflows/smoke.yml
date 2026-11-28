@@ -1,0 +1,33 @@
+name: smoke
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: site status
+        run: |
+          echo "=== GET / ==="
+          curl -sS -o /tmp/root.html -D /tmp/root.h -w 'status=%{http_code}\n' https://loma-flax.vercel.app/ || true
+          head -c 1200 /tmp/root.h || true
+          echo "=== body markers ==="
+          grep -o 'Application error[^<]*' /tmp/root.html | head -2 || true
+          grep -o 'Digest: [0-9]*' /tmp/root.html | head -2 || true
+          grep -o '<title>[^<]*</title>' /tmp/root.html | head -2 || true
+          echo "=== GET /login ==="
+          curl -sS -o /tmp/login.html -D /tmp/login.h -w 'status=%{http_code}\n' https://loma-flax.vercel.app/login || true
+          head -c 800 /tmp/login.h || true
+          grep -c 'لوما' /tmp/login.html || true
+      - name: supabase auth
+        env:
+          ANON: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd2ZW9sdmZkenhhc2ZzanF4dXViIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NDUwMDEsImV4cCI6MjExMTQyMTAwMX0.TsJ6zdjOIEwsiNQkhC8d7l2IV1B-alpxBAtdfjfXuSQ
+        run: |
+          echo "=== rpc_login_resolve ==="
+          curl -sS -X POST "https://gveolvfdzxasfsjqxuub.supabase.co/rest/v1/rpc/rpc_login_resolve" \
+            -H "apikey: $ANON" -H "Authorization: Bearer $ANON" -H "Content-Type: application/json" \
+            -d '{"p_login_no":"1001"}' | head -c 400; echo
+          echo "=== password login ==="
+          curl -sS -X POST "https://gveolvfdzxasfsjqxuub.supabase.co/auth/v1/token?grant_type=password" \
+            -H "apikey: $ANON" -H "Content-Type: application/json" \
+            -d '{"email":"owner@loma.local","password":"1234"}' | head -c 300; echo
