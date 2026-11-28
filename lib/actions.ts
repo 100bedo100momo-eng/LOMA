@@ -26,6 +26,7 @@ import {
 import { roundMoney, roundWeight } from './format';
 import { ActionError } from './errors';
 import type { Role } from './types';
+import { z } from 'zod';
 
 /** فحص الدور قبل أي عملية (الواجهة وحدها ليست حماية) */
 async function checkRole(allowed: Role[]): Promise<{ userId: string; name: string; role: Role }> {
