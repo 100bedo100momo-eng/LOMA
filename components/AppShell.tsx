@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase/client';
 import type { Role } from '@/lib/types';
@@ -188,6 +189,22 @@ export function AppShell({ role, fullName, children }: AppShellProps) {
   const router = useRouter();
   const items = NAV_ITEMS.filter((item) => item.roles.includes(role));
 
+  // شريط الموبايل السفلي: نُمرّر التبويب النشط إلى منتصف الشريط بعد كل تنقل
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const activeRef = useRef<HTMLAnchorElement | null>(null);
+  useEffect(() => {
+    const el = activeRef.current;
+    if (!el) return;
+    el.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+  }, [pathname]);
+
+  // نتأكد أن التمرير الأفقي لا ينتقل للصفحة نفسها
+  useEffect(() => {
+    const box = barRef.current;
+    if (!box) return;
+    box.style.setProperty('scroll-behavior', 'smooth');
+  }, []);
+
   const handleLogout = async () => {
     await supabase.auth.signOut();
     router.push('/login');
@@ -229,7 +246,7 @@ export function AppShell({ role, fullName, children }: AppShellProps) {
         </div>
       </header>
 
-      <div className="mx-auto flex w-full max-w-7xl flex-1 gap-5 px-4 py-5">
+      <div className="mx-auto flex w-full max-w-7xl flex-1 gap-5 px-4 py-5 pb-24 lg:pb-5">
         {/* الشريط الجانبي (desktop) */}
         <nav className="sticky top-[76px] hidden h-fit w-56 shrink-0 flex-col gap-1 lg:flex">
           {items.map((item) => {
@@ -255,21 +272,29 @@ export function AppShell({ role, fullName, children }: AppShellProps) {
         <main className="min-w-0 flex-1">{children}</main>
       </div>
 
-      {/* الشريط السفلي للموبايل */}
+      {/* الشريط السفلي للموبايل — قابل للسحب أفقيًا */}
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-olive-200/60 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur dark:border-olive-900/60 dark:bg-olive-950/90 lg:hidden">
-        <div className="mx-auto flex max-w-md items-stretch justify-around px-1">
+        <div
+          ref={barRef}
+          className="no-scrollbar flex snap-x snap-mandatory items-stretch gap-1 overflow-x-auto overscroll-x-contain px-2"
+          style={{ WebkitOverflowScrolling: 'touch' }}
+        >
           {items.map((item) => {
             const active = pathname.startsWith(item.href);
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-semibold ${
-                  active ? 'text-olive-700 dark:text-olive-300' : 'text-olive-500/70 dark:text-olive-400/60'
+                ref={active ? activeRef : undefined}
+                aria-current={active ? 'page' : undefined}
+                className={`flex min-h-[52px] w-[4.5rem] shrink-0 snap-center flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-semibold transition-colors ${
+                  active
+                    ? 'bg-olive-100/80 text-olive-700 dark:bg-olive-900/60 dark:text-olive-200'
+                    : 'text-olive-500/80 dark:text-olive-400/70'
                 }`}
               >
                 <span className={active ? 'text-olive-600 dark:text-olive-400' : ''}>{item.icon}</span>
-                <span className="truncate px-1">{item.label}</span>
+                <span className="max-w-full truncate px-0.5">{item.label}</span>
               </Link>
             );
           })}

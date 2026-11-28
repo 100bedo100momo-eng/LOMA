@@ -21,6 +21,30 @@ body {
   color: var(--foreground);
   font-feature-settings: 'ss01', 'cv01', 'cv02';
   -webkit-font-smoothing: antialiased;
+  /* منع التمرير الأفقي غير المقصود على الموبايل (لا يكسر sticky) */
+  overflow-x: clip;
+}
+
+/* شريط سفلي للموبايل: سحب أفقي بدون إظهار شريط التمرير */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* استجابة أفضل للمس على الموبايل */
+@media (hover: none) and (pointer: coarse) {
+  a,
+  button,
+  [role='button'] {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
 }
 
 /* ===== مكونات مشتركة ===== */

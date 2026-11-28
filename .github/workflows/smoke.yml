@@ -16,6 +16,8 @@ jobs:
           SITE: https://loma-flax.vercel.app
         run: |
           exec > smoke.log 2>&1
+          echo "== mobile nav markup (login page) =="
+          curl -sS "$SITE/login" | grep -o 'no-scrollbar' | head -1 || echo "no mobile-bar (expected on /login)"
           echo "== anonymous =="
           for p in / /login /dashboard; do
             printf '%s -> ' "$p"
@@ -46,6 +48,8 @@ jobs:
             case "$COOKIE" in
               AUTH_FAIL*) continue;;
             esac
+            echo "-- mobile bar markup on /dashboard --"
+            curl -sS -H "Cookie: $COOKIE" "$SITE/dashboard" | grep -o 'no-scrollbar\|snap-mandatory\|overscroll-x-contain' | sort -u | head -5
             for p in / /dashboard /cashier /products /inventory /purchases /suppliers /deliveries /shifts /reports /invoices /customers /expenses /users /audit; do
               printf '%-12s ' "$p"
               curl -sS -o /tmp/p.html -w 'status=%{http_code} ' -H "Cookie: $COOKIE" "$SITE$p" || echo ERR
