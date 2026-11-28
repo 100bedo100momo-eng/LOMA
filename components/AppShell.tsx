@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { supabase } from '@/lib/supabase/client';
 import type { Role } from '@/lib/types';
 
 export interface NavItem {
@@ -61,22 +62,11 @@ export const NAV_ITEMS: NavItem[] = [
   // المالك + أمين المخزن
   {
     href: '/inventory',
-    label: 'المخزون',
+    label: 'المخزون والإنتاج',
     roles: ['owner', 'storekeeper'],
     icon: (
       <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M3 7l9-4 9 4-9 4zM3 7v10l9 4 9-4V7" />
-      </svg>
-    ),
-  },
-  // المالك + أمين المخزن
-  {
-    href: '/production',
-    label: 'الإنتاج',
-    roles: ['owner', 'storekeeper'],
-    icon: (
-      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M9 2h6v5l5 9a3 3 0 0 1-2.6 4.5H6.6A3 3 0 0 1 4 16l5-9z" /><path d="M7 22h10" />
       </svg>
     ),
   },
@@ -195,7 +185,14 @@ interface AppShellProps {
 
 export function AppShell({ role, fullName, children }: AppShellProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const items = NAV_ITEMS.filter((item) => item.roles.includes(role));
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    router.push('/login');
+    router.refresh();
+  };
 
   // الصفحة الرئيسية لكل دور
   const homeHref =
@@ -221,6 +218,13 @@ export function AppShell({ role, fullName, children }: AppShellProps) {
                 {fullName}
               </span>
             )}
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="rounded-xl border border-olive-200 px-3 py-1.5 text-xs font-semibold text-olive-700 transition hover:bg-olive-100 dark:border-olive-800 dark:text-olive-200 dark:hover:bg-olive-900/50"
+            >
+              خروج
+            </button>
           </div>
         </div>
       </header>

@@ -29,7 +29,8 @@ AS $$
   WHERE id = p_uid;
 $$;
 
-GRANT EXECUTE ON FUNCTION public.rpc_set_user_password(uuid, text) TO service_role, authenticated;
+REVOKE ALL ON FUNCTION public.rpc_set_user_password(uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rpc_set_user_password(uuid, text) TO service_role;
 
 -- ---------------------------------------------------------------------------
 -- 2) إصلاح الحسابات التجريبية الثلاثة (بنية متوافقة + كلمة مرور 1234)

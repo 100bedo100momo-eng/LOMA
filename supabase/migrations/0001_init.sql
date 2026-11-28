@@ -315,19 +315,27 @@ ALTER TABLE public.expenses         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.profiles         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs       ENABLE ROW LEVEL SECURITY;
 
+CREATE OR REPLACE FUNCTION public.loma_user_role()
+RETURNS text
+LANGUAGE sql
+SECURITY DEFINER
+STABLE
+SET search_path = public, pg_temp
+AS $$
+  SELECT role FROM public.profiles WHERE id = auth.uid();
+$$;
+
 -- ---- profiles ----
 DROP POLICY IF EXISTS "profiles_self_read" ON public.profiles;
 CREATE POLICY "profiles_self_read" ON public.profiles
-  FOR SELECT USING (auth.uid() = id OR (
-    SELECT role FROM public.profiles p WHERE p.id = auth.uid()
-  ) = 'owner');
+  FOR SELECT USING (auth.uid() = id OR public.loma_user_role() = 'owner');
 
 DROP POLICY IF EXISTS "profiles_owner_write" ON public.profiles;
 CREATE POLICY "profiles_owner_write" ON public.profiles
   FOR ALL USING (
-    (SELECT role FROM public.profiles p WHERE p.id = auth.uid()) = 'owner'
+    public.loma_user_role() = 'owner'
   ) WITH CHECK (
-    (SELECT role FROM public.profiles p WHERE p.id = auth.uid()) = 'owner'
+    public.loma_user_role() = 'owner'
   );
 
 DROP POLICY IF EXISTS "profiles_self_update" ON public.profiles;
@@ -685,7 +693,7 @@ BEGIN
       p_idempotency_key, p_seller_id, p_shift_id, p_customer_id, p_customer_name, p_customer_phone,
       p_is_credit, v_subtotal, loma_round_money(p_discount), v_total, v_paid, v_change,
       p_payment_method, p_payments, p_note, 'completed'
-    ) RETURNING s.id, s.invoice_no, s.total INTO v_sale_id, v_invoice_no, v_total
+    ) RETURNING s.id, s.invoice_no, s.total INTO v_sale_id, v_invoice_no, v_total;
   EXCEPTION WHEN unique_violation THEN
     -- حالة الضغط المزدوج المتزامن: أعيد الفاتورة التي دخلت بالفعل
     SELECT s.id, s.invoice_no, s.total INTO v_sale_id, v_invoice_no, v_total

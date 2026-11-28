@@ -4,6 +4,8 @@ import { AppShell } from '@/components/AppShell';
 import { Footer } from '@/components/Footer';
 import { ThemeToggle } from '@/components/ThemeToggle';
 
+export const dynamic = 'force-dynamic';
+
 export const metadata: Metadata = {
   title: 'لوما — لوحة الإدارة',
 };

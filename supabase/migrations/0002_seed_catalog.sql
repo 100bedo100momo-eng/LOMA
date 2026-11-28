@@ -92,6 +92,6 @@ CROSS JOIN (VALUES
   ('جزر ولفت مخلل',  'لفت',        0.500),
   ('جزر ولفت مخلل',  'ملح',        0.040),
   ('جزر ولفت مخلل',  'خل',         0.250)
-) AS r(pname, comp, qty)
+) AS r(pname, component_name, quantity)
 WHERE p.name = r.pname
 ON CONFLICT (product_id, component_name) DO NOTHING;

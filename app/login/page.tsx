@@ -23,7 +23,7 @@ function LoginForm() {
     setLoading(true);
     // تحويل رقم الدخول إلى البريد الداخلي (لا يظهر للستخدم) ثم الدخول به
     const { data, error: resolveError } = await supabase.rpc('rpc_login_resolve', {
-      p_login_no: loginNo,
+      p_login_no: loginNo.trim(),
     });
     if (resolveError) {
       setLoading(false);
@@ -89,6 +89,8 @@ function LoginForm() {
             <input
               id="password"
               type="password"
+              inputMode="numeric"
+              minLength={4}
               required
               autoComplete="current-password"
               className="input"

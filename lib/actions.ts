@@ -341,15 +341,27 @@ export async function createUserAction(input: unknown) {
   // بريد داخلي يُولَّد من رقم الدخول (لا يظهر في واجهة الدخول)
   const email = `user${parsed.login_no}@loma.local`;
 
+  // GoTrue يشترط 6 أحرف فأكثر في createUser، فإذا كانت كلمة المرور أقل من 6 أحرف
+  // ننشئ المستخدم بكلمة مرور انتقالية ثم نضبط كلمة المرور المطلوبة عبر rpc_set_user_password
+  const initialPassword = parsed.password.length >= 6 ? parsed.password : `${parsed.password}__boot`;
+
   const { data, error } = await supabaseAdmin.auth.admin.createUser({
     email,
-    password: parsed.password,
+    password: initialPassword,
     email_confirm: true,
     user_metadata: { full_name: parsed.full_name ?? '' },
   });
   if (error) throw new ActionError(error.message || 'فشل إنشاء المستخدم');
 
   const newUserId = data.user.id;
+
+  if (parsed.password.length < 6) {
+    const { error: pwErr } = await supabaseAdmin.rpc('rpc_set_user_password', {
+      p_uid: newUserId,
+      p_password: parsed.password,
+    });
+    if (pwErr) throw new ActionError(pwErr.message || 'فشل ضبط كلمة المرور');
+  }
   const { error: profileError } = await supabaseAdmin.from('profiles').insert({
     id: newUserId,
     role: parsed.role,
@@ -555,12 +567,24 @@ export async function customerPaymentAction(input: unknown) {
  * الـ auth في حالات التوافق الخاصة (مثل إعدادات الأمان/hash legacy).
  */
 export async function resetUserPasswordAction(input: unknown) {
+  await checkRole(['owner']);
   const parsed = z
     .object({
       userId: z.string().uuid(),
       password: z.string().min(4).max(72),
     })
     .parse(input);
+
+  if (parsed.password.length < 6) {
+    const { error: pwErr } = await supabaseAdmin.rpc('rpc_set_user_password', {
+      p_uid: parsed.userId,
+      p_password: parsed.password,
+    });
+    if (pwErr) {
+      throw new ActionError(pwErr.message || 'فشل إعادة ضبط كلمة المرور');
+    }
+    return { ok: true };
+  }
 
   const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(
     parsed.userId,
