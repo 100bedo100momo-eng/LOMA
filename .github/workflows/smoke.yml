@@ -98,6 +98,74 @@ jobs:
           JS
           node /tmp/rest.mjs
 
+      - name: invoice pdf + delete permissions
+        env:
+          ANON: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd2ZW9sdmZkenhhc2ZzanF4dXViIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NDUwMDEsImV4cCI6MjExMTQyMTAwMX0.TsJ6zdjOIEwsiNQkhC8d7l2IV1B-alpxBAtdfjfXuSQ
+          SUPA: https://gveolvfdzxasfsjqxuub.supabase.co
+          SITE: https://loma-flax.vercel.app
+        run: |
+          exec >> smoke.log 2>&1
+          cat > /tmp/void.mjs <<'JS'
+          const ANON = process.env.ANON, SUPA = process.env.SUPA, SITE = process.env.SITE;
+          const REF = 'gveolvfdzxasfsjqxuub';
+          async function login(email) {
+            const r = await fetch(`${SUPA}/auth/v1/token?grant_type=password`, {
+              method: 'POST', headers: { apikey: ANON, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email, password: '1234' }),
+            });
+            const s = await r.json();
+            const session = {
+              access_token: s.access_token, token_type: s.token_type, expires_in: s.expires_in,
+              expires_at: s.expires_at, refresh_token: s.refresh_token, user: s.user,
+            };
+            return {
+              token: s.access_token,
+              uid: s.user && s.user.id,
+              cookie: `sb-${REF}-auth-token=base64-` + Buffer.from(JSON.stringify(session)).toString('base64url'),
+            };
+          }
+          const owner = await login('owner@loma.local');
+          const seller = await login('seller@loma.local');
+
+          const rh = (tok) => ({ apikey: ANON, Authorization: `Bearer ${tok}` });
+          const list = await (await fetch(`${SUPA}/rest/v1/sales?select=id,invoice_no,deleted_at&deleted_at=is.null&order=created_at.desc&limit=1`, { headers: rh(owner.token) })).json();
+          const invoice = Array.isArray(list) && list[0];
+          console.log('== PDF / حذف الفواتير ==');
+          console.log('latest invoice:', invoice ? `#${invoice.invoice_no} ${invoice.id}` : 'NONE');
+
+          if (invoice) {
+            const page = await fetch(`${SITE}/invoices/${invoice.id}`, { headers: { cookie: owner.cookie } });
+            const html = await page.text();
+            console.log('/invoices/[id]  HTTP', page.status,
+              '| sheet:', html.includes('invoice-sheet'),
+              '| pdf-btn:', html.includes('تصدير PDF'),
+              '| delete-btn:', html.includes('🗑'),
+              '| app-error:', html.includes('Application error'));
+            const printPage = await fetch(`${SITE}/invoices/${invoice.id}?print=1`, { headers: { cookie: owner.cookie } });
+            console.log('/invoices/[id]?print=1 HTTP', printPage.status);
+
+            const listPage = await fetch(`${SITE}/invoices`, { headers: { cookie: owner.cookie } });
+            const listHtml = await listPage.text();
+            console.log('/invoices HTTP', listPage.status, '| pdf-links:', listHtml.includes('/invoices/' + invoice.id), '| delete-btns:', (listHtml.match(/حذف/g) || []).length);
+
+            // البائع لا يستطيع الحذف (يجب أن ترفضه قاعدة البيانات)
+            const denied = await fetch(`${SUPA}/rest/v1/rpc/rpc_void_sale`, {
+              method: 'POST',
+              headers: { ...rh(seller.token), 'Content-Type': 'application/json' },
+              body: JSON.stringify({ p_sale_id: invoice.id, p_actor_id: seller.uid }),
+            });
+            const deniedText = await denied.text();
+            console.log('seller void_sale HTTP', denied.status, '| denied:', /غير مصرّح|42501/.test(deniedText), '|', deniedText.slice(0, 90));
+
+            const after = await (await fetch(`${SUPA}/rest/v1/sales?select=deleted_at&id=eq.${invoice.id}`, { headers: rh(owner.token) })).json();
+            console.log('invoice intact after seller attempt:', Array.isArray(after) && after[0] && after[0].deleted_at === null);
+
+            const sellerPage = await fetch(`${SITE}/invoices`, { headers: { cookie: seller.cookie } });
+            console.log('seller /invoices HTTP', sellerPage.status, '(307 = محجوب عن البائع)');
+          }
+          JS
+          node /tmp/void.mjs
+
       - name: publish log
         run: |
           git config user.name smoke-bot

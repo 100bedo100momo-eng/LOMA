@@ -258,3 +258,8 @@ export const changePasswordSchema = z.object({
   current: z.string().min(1, 'اكتب كلمة المرور الحالية').max(72),
   next: z.string().min(4, 'كلمة المرور 4 خانات على الأقل').max(72),
 });
+
+/** حذف فاتورة (المالك فقط) — يقبل معرّف بيع أو معرّف تحصيل */
+export const voidInvoiceSchema = z.object({
+  id: z.string().uuid('معرّف الفاتورة غير صحيح'),
+});

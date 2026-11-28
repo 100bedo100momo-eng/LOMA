@@ -98,6 +98,205 @@ body {
   }
 }
 
+/* ===== فاتورة A4 (حجم الفاتورة الطبيعي 210×297 مم) ===== */
+.invoice-sheet {
+  width: 186mm;
+  max-width: 100%;
+  margin: 0 auto;
+  background: #ffffff;
+  color: #111827;
+  padding: 8mm;
+  border-radius: 14px;
+  box-shadow: 0 8px 30px rgba(22, 34, 12, 0.12);
+  font-size: 12px;
+  line-height: 1.7;
+  direction: rtl;
+  position: relative;
+}
+
+.invoice-sheet .inv-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 2px solid #364e20;
+  padding-bottom: 8px;
+}
+
+.invoice-sheet .inv-store {
+  font-size: 26px;
+  font-weight: 800;
+  color: #364e20;
+  line-height: 1.2;
+}
+
+.invoice-sheet .inv-store-sub {
+  font-size: 11px;
+  color: #4b5563;
+}
+
+.invoice-sheet .inv-head-meta {
+  text-align: left;
+  font-size: 11px;
+  color: #374151;
+}
+
+.invoice-sheet .inv-kind {
+  display: inline-block;
+  background: #e9f2dc;
+  color: #364e20;
+  border-radius: 999px;
+  padding: 2px 12px;
+  font-weight: 700;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+.invoice-sheet .inv-no {
+  font-weight: 700;
+  font-size: 13px;
+  color: #16220c;
+}
+
+.invoice-sheet .inv-parties {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 10px 0;
+  padding: 8px;
+  background: #f6f9f0;
+  border: 1px solid #d3e4b8;
+  border-radius: 8px;
+}
+
+.invoice-sheet .inv-party {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.invoice-sheet .inv-label {
+  font-size: 10px;
+  color: #6b7280;
+}
+
+.invoice-sheet .inv-value {
+  font-size: 12px;
+  font-weight: 600;
+  color: #111827;
+}
+
+.invoice-sheet .inv-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.invoice-sheet .inv-table th {
+  background: #364e20;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 11px;
+  padding: 6px 6px;
+  text-align: right;
+  border: 1px solid #364e20;
+}
+
+.invoice-sheet .inv-table td {
+  padding: 5px 6px;
+  border: 1px solid #d1d5db;
+  text-align: right;
+}
+
+.invoice-sheet .inv-table tbody tr:nth-child(even) td {
+  background: #fafcf7;
+}
+
+.invoice-sheet .inv-center {
+  text-align: center !important;
+}
+
+.invoice-sheet .inv-strong {
+  font-weight: 700;
+}
+
+.invoice-sheet .inv-muted {
+  color: #6b7280;
+}
+
+.invoice-sheet .inv-foot-wrap {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 10px;
+}
+
+.invoice-sheet .inv-notes {
+  flex: 1;
+  font-size: 11px;
+  color: #374151;
+}
+
+.invoice-sheet .inv-totals {
+  width: 70mm;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.invoice-sheet .inv-totals td {
+  padding: 4px 8px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.invoice-sheet .inv-totals td:last-child {
+  text-align: left;
+  font-weight: 600;
+}
+
+.invoice-sheet .inv-totals .inv-total-row td {
+  background: #e9f2dc;
+  font-size: 14px;
+  font-weight: 800;
+  color: #16220c;
+  border-bottom: none;
+}
+
+.invoice-sheet .inv-footer {
+  margin-top: 14px;
+  border-top: 1px dashed #9ca3af;
+  padding-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: #374151;
+}
+
+.invoice-sheet .inv-thanks {
+  width: 100%;
+  text-align: center;
+  color: #6b7280;
+  margin-top: 6px;
+  font-size: 11px;
+}
+
+.invoice-sheet .inv-voided {
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(-18deg);
+  font-size: 60px;
+  font-weight: 800;
+  color: rgba(220, 38, 38, 0.18);
+  border: 6px solid rgba(220, 38, 38, 0.18);
+  border-radius: 16px;
+  padding: 4px 24px;
+  pointer-events: none;
+}
+
 /* ===== تنسيق طباعة الإيصال (٨٠ مم) ===== */
 @media print {
   @page {
@@ -167,4 +366,52 @@ body {
   @apply inline-block animate-spin rounded-full border-2 border-olive-500 border-t-transparent;
   width: 1em;
   height: 1em;
+}
+
+/* ===== طباعة فاتورة A4: الورقة كاملة بعرض الصفحة ===== */
+@media print {
+  .invoice-sheet,
+  .invoice-sheet * {
+    visibility: visible !important;
+  }
+
+  .invoice-sheet {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border-radius: 0;
+    box-shadow: none;
+    color: #000 !important;
+    background: #fff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .invoice-sheet .inv-table th {
+    background: #364e20 !important;
+    color: #fff !important;
+  }
+
+  .invoice-sheet .inv-parties,
+  .invoice-sheet .inv-totals .inv-total-row td {
+    background: #f1f6e8 !important;
+  }
+
+  .invoice-sheet .inv-table {
+    page-break-inside: auto;
+  }
+
+  .invoice-sheet tr {
+    page-break-inside: avoid;
+    page-break-after: auto;
+  }
+
+  .no-print {
+    display: none !important;
+  }
 }

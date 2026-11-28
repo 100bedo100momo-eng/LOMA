@@ -3,6 +3,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import Link from 'next/link';
 import { formatDateTime, formatMoney } from '@/lib/format';
 import type { Collection } from '@/lib/types';
+import { DeleteInvoiceButton } from '@/components/InvoiceToolbar';
 
 const METHOD_LABEL: Record<string, string> = {
   cash: 'نقدي',
@@ -144,6 +145,7 @@ export default async function InvoicesPage({
                   <th className="py-2 pr-3 text-right font-semibold">البائع</th>
                   <th className="py-2 pr-3 text-right font-semibold">التاريخ</th>
                   <th className="py-2 pr-3 text-right font-semibold">الإجمالي</th>
+                  <th className="py-2 text-center font-semibold">إجراءات</th>
                 </tr>
               </thead>
               <tbody>
@@ -164,9 +166,20 @@ export default async function InvoicesPage({
                     <td className="py-2 pr-3 text-olive-600 dark:text-olive-300">{s.customer_name || '—'}</td>
                     <td className="py-2 pr-3 text-olive-600 dark:text-olive-300">{sellerName(s.seller_id)}</td>
                     <td className="py-2 pr-3 text-olive-500">{formatDateTime(s.created_at)}</td>
-                    <td className={`py-2 text-right font-bold ${s.type === 'sale' ? 'text-green-600' : 'text-red-600'}`}>
+                    <td className={`py-2 pl-3 text-right font-bold ${s.type === 'sale' ? 'text-green-600' : 'text-red-600'}`}>
                       {s.type === 'sale' ? '+' : '-'}
                       {formatMoney(s.total)}
+                    </td>
+                    <td className="py-2">
+                      <div className="flex items-center justify-center gap-1">
+                        <Link
+                          href={`/invoices/${s.id}`}
+                          className="rounded-lg border border-olive-200 px-2.5 py-1 text-xs font-semibold text-olive-700 hover:bg-olive-100 dark:border-olive-800 dark:text-olive-200 dark:hover:bg-olive-900/50"
+                        >
+                          📄 PDF
+                        </Link>
+                        <DeleteInvoiceButton kind="sale" id={s.id} label={`فاتورة #${s.invoice_no}`} />
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -195,7 +208,8 @@ export default async function InvoicesPage({
                   <th className="py-2 pr-3 text-right font-semibold">العميل</th>
                   <th className="py-2 pr-3 text-right font-semibold">الطريقة</th>
                   <th className="py-2 pr-3 text-right font-semibold">التاريخ</th>
-                  <th className="py-2 text-right font-semibold">المبلغ</th>
+                  <th className="py-2 pl-3 text-right font-semibold">المبلغ</th>
+                  <th className="py-2 text-center font-semibold">إجراءات</th>
                 </tr>
               </thead>
               <tbody>
@@ -205,7 +219,22 @@ export default async function InvoicesPage({
                     <td className="py-2 pr-3 text-olive-600 dark:text-olive-300">{c.customer_name || '—'}</td>
                     <td className="py-2 pr-3 text-olive-500">{METHOD_LABEL[c.method] || c.method}</td>
                     <td className="py-2 pr-3 text-olive-500">{formatDateTime(c.created_at)}</td>
-                    <td className="py-2 text-right font-bold text-green-600">+{formatMoney(c.amount)}</td>
+                    <td className="py-2 pl-3 text-right font-bold text-green-600">+{formatMoney(c.amount)}</td>
+                    <td className="py-2">
+                      <div className="flex items-center justify-center gap-1">
+                        <Link
+                          href={`/invoices/collection/${c.id}`}
+                          className="rounded-lg border border-olive-200 px-2.5 py-1 text-xs font-semibold text-olive-700 hover:bg-olive-100 dark:border-olive-800 dark:text-olive-200 dark:hover:bg-olive-900/50"
+                        >
+                          📄 PDF
+                        </Link>
+                        <DeleteInvoiceButton
+                          kind="collection"
+                          id={c.id}
+                          label={`تحصيل ${c.collection_no}`}
+                        />
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>

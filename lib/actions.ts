@@ -21,6 +21,7 @@ import {
   updateProductSchema,
   createProductSchema,
   softDeleteSaleSchema,
+  voidInvoiceSchema,
   customerSchema,
   customerPaymentSchema,
   createOrderSchema,
@@ -500,18 +501,57 @@ export async function archiveProductAction(productId: string) {
   return { ok: true };
 }
 
-/** حذف ناعم لفاتورة (المالك فقط — يُفحص أيضاً في قاعدة البيانات) */
-export async function softDeleteSaleAction(input: unknown) {
-  const parsed = softDeleteSaleSchema.parse(input);
-  const { userId, name } = await checkRole(['owner']);
+/**
+ * حذف فاتورة بيع/مرتجع (المالك فقط).
+ * الحذف يجري داخل دالة قاعدة البيانات rpc_void_sale: إرجاع المخزون،
+ * تصحيح رصيد العميل الآجل، إزالة الإشعار، وتسجيل العملية في التدقيق.
+ */
+export async function deleteSaleInvoiceAction(input: unknown) {
+  const parsed = voidInvoiceSchema.parse(input);
+  const { userId } = await checkRole(['owner']);
 
-  const { error } = await supabaseAdmin
-    .from('sales')
-    .update({ deleted_at: new Date().toISOString(), status: 'voided' })
-    .eq('id', parsed.sale_id);
+  const { data, error } = await supabaseServer.rpc('rpc_void_sale', {
+    p_sale_id: parsed.id,
+    p_actor_id: userId,
+  });
   if (error) throw new ActionError(error.message || 'فشل حذف الفاتورة');
 
-  await audit(userId, name, 'sale_delete', 'sales', parsed.sale_id, {});
+  revalidatePath('/invoices');
+  revalidatePath('/dashboard');
+  revalidatePath('/products');
+  revalidatePath('/inventory');
+  revalidatePath('/reports');
+  revalidatePath('/notifications');
+  return { ok: true, result: data };
+}
+
+/** حذف فاتورة تحصيل (المالك فقط) — يرجع المبلغ لرصيد العميل */
+export async function deleteCollectionInvoiceAction(input: unknown) {
+  const parsed = voidInvoiceSchema.parse(input);
+  const { userId } = await checkRole(['owner']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_void_collection', {
+    p_collection_id: parsed.id,
+    p_actor_id: userId,
+  });
+  if (error) throw new ActionError(error.message || 'فشل حذف فاتورة التحصيل');
+
+  revalidatePath('/invoices');
+  revalidatePath('/customers');
+  revalidatePath('/dashboard');
+  revalidatePath('/notifications');
+  return { ok: true, result: data };
+}
+
+/** توافق قديم: حذف ناعم لفاتورة (يبقى مقيّداً بالمالك ويمر عبر نفس الدالة الآمنة) */
+export async function softDeleteSaleAction(input: unknown) {
+  const parsed = softDeleteSaleSchema.parse(input);
+  const { userId } = await checkRole(['owner']);
+  const { error } = await supabaseServer.rpc('rpc_void_sale', {
+    p_sale_id: parsed.sale_id,
+    p_actor_id: userId,
+  });
+  if (error) throw new ActionError(error.message || 'فشل حذف الفاتورة');
   revalidatePath('/invoices');
   return { ok: true };
 }
