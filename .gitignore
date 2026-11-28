@@ -1,0 +1,31 @@
+# الاعتمادات
+node_modules/
+.pnp
+.pnp.js
+
+# Next.js
+.next/
+out/
+build/
+
+# الإنتاج
+.vercel
+
+# متغيرات البيئة
+.env
+.env*.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# اختبارات وسجلات
+*.log
+npm-debug.log*
+.DS_Store
+
+# أدوات TypeScript
+*.tsbuildinfo
+next-env.d.ts
+
+# صور بحث وسيطة
+image-search/

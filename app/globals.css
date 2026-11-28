@@ -1,0 +1,146 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: #f8faf5;
+  --foreground: #1c2417;
+}
+
+.dark {
+  --background: #141a10;
+  --foreground: #eef2e6;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-feature-settings: 'ss01', 'cv01', 'cv02';
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ===== مكونات مشتركة ===== */
+@layer components {
+  .card {
+    @apply rounded-2xl border border-olive-200/60 bg-white shadow-sm dark:border-olive-900/60 dark:bg-olive-950/40;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-olive-500 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-olive-950 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply btn bg-olive-600 text-white hover:bg-olive-700 active:bg-olive-800;
+  }
+
+  .btn-secondary {
+    @apply btn border border-olive-300 bg-olive-50 text-olive-800 hover:bg-olive-100 dark:border-olive-800 dark:bg-olive-900/50 dark:text-olive-100 dark:hover:bg-olive-900;
+  }
+
+  .btn-danger {
+    @apply btn bg-red-600 text-white hover:bg-red-700;
+  }
+
+  .btn-ghost {
+    @apply btn text-olive-700 hover:bg-olive-100 dark:text-olive-200 dark:hover:bg-olive-900/50;
+  }
+
+  .input {
+    @apply w-full rounded-xl border border-olive-300 bg-white px-3.5 py-2.5 text-sm outline-none transition focus:border-olive-500 focus:ring-2 focus:ring-olive-500/30 dark:border-olive-800 dark:bg-olive-950/60 dark:text-olive-50;
+  }
+
+  .label {
+    @apply mb-1.5 block text-sm font-medium text-olive-800 dark:text-olive-100;
+  }
+
+  .badge {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold;
+  }
+
+  .badge-green {
+    @apply badge bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300;
+  }
+
+  .badge-yellow {
+    @apply badge bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300;
+  }
+
+  .badge-red {
+    @apply badge bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300;
+  }
+}
+
+/* ===== تنسيق طباعة الإيصال (٨٠ مم) ===== */
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 4mm;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .receipt-print,
+  .receipt-print * {
+    visibility: visible !important;
+  }
+
+  .receipt-print {
+    position: absolute;
+    inset: 0;
+    left: 0;
+    top: 0;
+    width: 72mm;
+    margin: 0;
+    color: #000;
+    background: #fff;
+    font-size: 11px;
+    line-height: 1.5;
+  }
+
+  .receipt-print .receipt-title {
+    text-align: center;
+    font-size: 17px;
+    font-weight: 800;
+    margin-bottom: 2px;
+  }
+
+  .receipt-print .receipt-sub {
+    text-align: center;
+    font-size: 10px;
+    color: #444;
+    margin-bottom: 8px;
+    border-bottom: 1px dashed #999;
+    padding-bottom: 6px;
+  }
+
+  .receipt-print .receipt-line {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+  }
+
+  .receipt-print .receipt-section {
+    margin-top: 6px;
+    border-top: 1px dashed #999;
+    padding-top: 4px;
+  }
+
+  .receipt-print .receipt-total {
+    font-weight: 800;
+    font-size: 13px;
+    margin-top: 4px;
+  }
+}
+
+/* ===== أيقونات بسيطة ===== */
+.spinner {
+  @apply inline-block animate-spin rounded-full border-2 border-olive-500 border-t-transparent;
+  width: 1em;
+  height: 1em;
+}
