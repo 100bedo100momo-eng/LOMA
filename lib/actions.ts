@@ -1,0 +1,535 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { getProfile } from './auth';
+import { supabaseServer } from './supabase/server';
+import { supabaseAdmin } from './supabase/admin';
+import {
+  createSaleSchema,
+  createReturnSchema,
+  createPurchaseSchema,
+  createBatchSchema,
+  adjustStockSchema,
+  countStockSchema,
+  expenseSchema,
+  openShiftSchema,
+  closeShiftSchema,
+  createUserSchema,
+  updateRoleSchema,
+  updatePriceSchema,
+  updateProductSchema,
+  createProductSchema,
+  softDeleteSaleSchema,
+  customerSchema,
+  customerPaymentSchema,
+} from './validation';
+import { roundMoney, roundWeight } from './format';
+import { ActionError } from './errors';
+import type { Role } from './types';
+
+/** فحص الدور قبل أي عملية (الواجهة وحدها ليست حماية) */
+async function checkRole(allowed: Role[]): Promise<{ userId: string; name: string; role: Role }> {
+  const profile = await getProfile();
+  if (!profile) throw new ActionError('يجب تسجيل الدخول أولاً');
+  if (!profile.active) throw new ActionError('الحساب معطل');
+  if (!allowed.includes(profile.role)) throw new ActionError('غير مصرّح لك بهذا الإجراء');
+  return {
+    userId: profile.id,
+    name: profile.full_name || profile.id,
+    role: profile.role,
+  };
+}
+
+/** تسجيل دخول النشاط الحسّاس في سجل التدقيق */
+async function audit(actorId: string, actorName: string, action: string, entity: string, entityId: string | null, details: Record<string, unknown> = {}) {
+  await supabaseServer.rpc('rpc_audit', {
+    p_actor_id: actorId,
+    p_actor_name: actorName,
+    p_action: action,
+    p_entity: entity,
+    p_entity_id: entityId as never,
+    p_details: details,
+  });
+}
+
+// ===========================================================================
+// البيع والمرتجع
+// ===========================================================================
+
+/** تسجيل بيع (ذرّي). idempotency يمنع الفاتورة المكررة عند الضغط المزدوج. */
+export async function createSaleAction(input: unknown) {
+  const parsed = createSaleSchema.parse(input);
+  const { userId, name } = await checkRole(['owner', 'seller']);
+
+  // يُسجّل البيع باسم المستخدم المسجل حالياً فقط
+  const sellerId = userId;
+  const items = parsed.items.map((item) => ({
+    product_id: item.product_id,
+    quantity: roundWeight(item.quantity),
+    unit_price: roundMoney(item.unit_price),
+    amount: item.amount != null ? roundMoney(item.amount) : undefined,
+    amount_mode: item.amount_mode ?? false,
+  }));
+
+  const { data, error } = await supabaseServer.rpc('rpc_create_sale', {
+    p_idempotency_key: parsed.idempotency_key,
+    p_seller_id: sellerId,
+    p_shift_id: parsed.shift_id ?? null,
+    p_customer_id: parsed.customer_id ?? null,
+    p_customer_name: parsed.customer_name ?? null,
+    p_customer_phone: parsed.customer_phone ?? null,
+    p_is_credit: parsed.is_credit,
+    p_items: items,
+    p_discount: roundMoney(parsed.discount),
+    p_paid_amount: roundMoney(parsed.paid_amount),
+    p_payments: parsed.payments,
+    p_payment_method: parsed.payment_method,
+    p_note: parsed.note ?? null,
+  });
+
+  if (error) {
+    const msg = error.message || 'فشل تسجيل الفاتورة';
+    if (msg.includes('غير كافي') || msg.includes('الرصيد')) {
+      throw new ActionError(`${msg} — تأكد من المخزون`);
+    }
+    throw new ActionError(msg);
+  }
+
+  await audit(userId, name, 'sale_create', 'sales', (data?.[0]?.sale_id as string) || null, {
+    invoice_no: data?.[0]?.invoice_no,
+    total: data?.[0]?.total,
+  });
+  revalidatePath('/cashier');
+  revalidatePath('/invoices');
+  return data?.[0];
+}
+
+/** مرتجع كامل أو جزئي (ذرّي) */
+export async function createReturnAction(input: unknown) {
+  const parsed = createReturnSchema.parse(input);
+  const { userId, name } = await checkRole(['owner', 'seller']);
+
+  const items = parsed.items.map((item) => ({
+    product_id: item.product_id,
+    quantity: roundWeight(item.quantity),
+    unit_price: roundMoney(item.unit_price),
+  }));
+
+  const { data, error } = await supabaseServer.rpc('rpc_create_return', {
+    p_sale_id: parsed.sale_id,
+    p_seller_id: userId,
+    p_items: items,
+    p_paid_amount: roundMoney(parsed.paid_amount),
+    p_payment_method: parsed.payment_method,
+    p_note: parsed.note ?? null,
+  });
+
+  if (error) {
+    throw new ActionError(error.message || 'فشل المرتجع');
+  }
+
+  await audit(userId, name, 'sale_return', 'sales', (data?.[0]?.return_id as string) || null, {
+    invoice_no: data?.[0]?.invoice_no,
+    total: data?.[0]?.total,
+  });
+  revalidatePath('/invoices');
+  revalidatePath('/cashier');
+  return data?.[0];
+}
+
+// ===========================================================================
+// المشتريات والموردون
+// ===========================================================================
+
+/** شراء (ذرّي) — المالك فقط */
+export async function createPurchaseAction(input: unknown) {
+  const parsed = createPurchaseSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const items = parsed.items.map((item) => ({
+    product_id: item.product_id,
+    quantity: roundWeight(item.quantity),
+    unit_cost: roundMoney(item.unit_cost),
+    purchase_unit: item.purchase_unit ?? null,
+  }));
+
+  const { data, error } = await supabaseServer.rpc('rpc_create_purchase', {
+    p_supplier_id: parsed.supplier_id ?? null,
+    p_seller_id: userId,
+    p_items: items,
+    p_paid_amount: roundMoney(parsed.paid_amount),
+    p_note: parsed.note ?? null,
+  });
+
+  if (error) throw new ActionError(error.message || 'فشل الشراء');
+
+  await audit(userId, name, 'purchase_create', 'purchases', (data?.[0]?.purchase_id as string) || null, {
+    invoice_no: data?.[0]?.invoice_no,
+    total: data?.[0]?.total,
+  });
+  revalidatePath('/purchases');
+  revalidatePath('/inventory');
+  revalidatePath('/deliveries');
+  return data?.[0];
+}
+
+/** تأكيد استلام توريد (البائع) */
+export async function confirmDeliveryAction(purchaseId: string) {
+  const { userId } = await checkRole(['owner', 'seller']);
+  const { error } = await supabaseServer
+    .from('purchases')
+    .update({ status: 'received' })
+    .eq('id', purchaseId);
+  if (error) throw new ActionError('فشل تأكيد الاستلام');
+  revalidatePath('/deliveries');
+  revalidatePath('/purchases');
+  return { ok: true, by: userId };
+}
+
+// ===========================================================================
+// الإنتاج والمخزون
+// ===========================================================================
+
+/** تشغيلة إنتاج (ذرّية) — أمين المخزن أو المالك */
+export async function createBatchAction(input: unknown) {
+  const parsed = createBatchSchema.parse(input);
+  const { userId, name } = await checkRole(['owner', 'storekeeper']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_create_batch', {
+    p_product_id: parsed.product_id,
+    p_storekeeper_id: userId,
+    p_batch_no: parsed.batch_no,
+    p_quantity: roundWeight(parsed.quantity),
+    p_produced_at: parsed.produced_at || undefined,
+    p_expires_at: parsed.expires_at || null,
+    p_cost: roundMoney(parsed.cost),
+    p_note: parsed.note ?? null,
+  });
+
+  if (error) throw new ActionError(error.message || 'فشل إنتاج التشغيلة');
+
+  await audit(userId, name, 'batch_create', 'batches', (data?.[0]?.batch_id as string) || null, {
+    batch_no: data?.[0]?.batch_no,
+    quantity: data?.[0]?.quantity,
+  });
+  revalidatePath('/inventory');
+  revalidatePath('/production');
+  return data?.[0];
+}
+
+/** تسوية مخزون / هالك */
+export async function adjustStockAction(input: unknown) {
+  const parsed = adjustStockSchema.parse(input);
+  const { userId, name } = await checkRole(['owner', 'storekeeper']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_adjust_stock', {
+    p_product_id: parsed.product_id,
+    p_actor_id: userId,
+    p_quantity: roundWeight(parsed.quantity),
+    p_type: parsed.type,
+    p_note: parsed.note,
+  });
+
+  if (error) throw new ActionError(error.message || 'فشل تسوية المخزون');
+
+  await audit(userId, name, 'stock_adjust', 'stock_movements', (data?.[0]?.movement_id as string) || null, {
+    product_id: parsed.product_id,
+    quantity: parsed.quantity,
+    type: parsed.type,
+  });
+  revalidatePath('/inventory');
+  return data?.[0];
+}
+
+/** جرد — تسوية حسب الفرق */
+export async function countStockAction(input: unknown) {
+  const parsed = countStockSchema.parse(input);
+  const { userId, name } = await checkRole(['owner', 'storekeeper']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_count_stock', {
+    p_product_id: parsed.product_id,
+    p_actor_id: userId,
+    p_actual_qty: roundWeight(parsed.actual_qty),
+    p_note: parsed.note ?? null,
+  });
+
+  if (error) throw new ActionError(error.message || 'فشل الجرد');
+
+  await audit(userId, name, 'stock_count', 'stock_movements', (data?.[0]?.movement_id as string) || null, {
+    product_id: parsed.product_id,
+    difference: data?.[0]?.difference,
+  });
+  revalidatePath('/inventory');
+  return data?.[0];
+}
+
+// ===========================================================================
+// المصروفات والورديات
+// ===========================================================================
+
+/** تسجيل مصروف من درج الكاشير */
+export async function createExpenseAction(input: unknown) {
+  const parsed = expenseSchema.parse(input);
+  const { userId } = await checkRole(['owner', 'seller']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_create_expense', {
+    p_amount: roundMoney(parsed.amount),
+    p_category: parsed.category,
+    p_note: parsed.note,
+    p_seller_id: userId,
+    p_shift_id: parsed.shift_id ?? null,
+  });
+
+  if (error) throw new ActionError(error.message || 'فشل تسجيل المصروف');
+  revalidatePath('/expenses');
+  revalidatePath('/cashier');
+  return data?.[0];
+}
+
+/** فتح وردية بعدّ النقدية */
+export async function openShiftAction(input: unknown) {
+  const parsed = openShiftSchema.parse(input);
+  const { userId } = await checkRole(['owner', 'seller']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_open_shift', {
+    p_seller_id: userId,
+    p_opening_cash: roundMoney(parsed.opening_cash),
+  });
+
+  if (error) throw new ActionError(error.message || 'فشل فتح الوردية');
+  revalidatePath('/cashier');
+  revalidatePath('/shifts');
+  return data?.[0];
+}
+
+/** تقفيل وردية — يعرض المتوقع مقابل المعدود والفرق */
+export async function closeShiftAction(input: unknown) {
+  const parsed = closeShiftSchema.parse(input);
+  const { userId } = await checkRole(['owner', 'seller']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_close_shift', {
+    p_shift_id: parsed.shift_id,
+    p_seller_id: userId,
+    p_closing_cash: roundMoney(parsed.closing_cash),
+    p_note: parsed.note ?? null,
+  });
+
+  if (error) throw new ActionError(error.message || 'فشل تقفيل الوردية');
+  revalidatePath('/cashier');
+  revalidatePath('/shifts');
+  return data?.[0];
+}
+
+// ===========================================================================
+// إدارة المستخدمين (المالك فقط)
+// ===========================================================================
+
+/** إنشاء مستخدم وتعيين دوره (المالك) */
+export async function createUserAction(input: unknown) {
+  const parsed = createUserSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data, error } = await supabaseAdmin.auth.admin.createUser({
+    email: parsed.email,
+    password: parsed.password,
+    email_confirm: true,
+    user_metadata: { full_name: parsed.full_name ?? '' },
+  });
+  if (error) throw new ActionError(error.message || 'فشل إنشاء المستخدم');
+
+  const newUserId = data.user.id;
+  const { error: profileError } = await supabaseAdmin.from('profiles').insert({
+    id: newUserId,
+    role: parsed.role,
+    full_name: parsed.full_name ?? null,
+    phone: parsed.phone ?? null,
+    active: true,
+  });
+  if (profileError) throw new ActionError(profileError.message || 'فشل إنشاء ملف المستخدم');
+
+  await audit(userId, name, 'user_create', 'profiles', newUserId, {
+    email: parsed.email,
+    role: parsed.role,
+  });
+  revalidatePath('/users');
+  return { ok: true, user_id: newUserId };
+}
+
+/** تغيير دور مستخدم (المالك) */
+export async function updateRoleAction(input: unknown) {
+  const parsed = updateRoleSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { error } = await supabaseAdmin
+    .from('profiles')
+    .update({ role: parsed.role })
+    .eq('id', parsed.profile_id);
+  if (error) throw new ActionError(error.message || 'فشل تغيير الدور');
+
+  await audit(userId, name, 'role_change', 'profiles', parsed.profile_id, {
+    new_role: parsed.role,
+  });
+  revalidatePath('/users');
+  return { ok: true };
+}
+
+// ===========================================================================
+// المنتجات والفواتير (المالك)
+// ===========================================================================
+
+/** تعديل سعر بيع صنف (المالك) — مع سجل تدقيق */
+export async function updateProductPriceAction(input: unknown) {
+  const parsed = updatePriceSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { error } = await supabaseAdmin
+    .from('products')
+    .update({ price_sell: roundMoney(parsed.price_sell) })
+    .eq('id', parsed.product_id);
+  if (error) throw new ActionError(error.message || 'فشل تعديل السعر');
+
+  await audit(userId, name, 'price_update', 'products', parsed.product_id, {
+    new_price: parsed.price_sell,
+  });
+  revalidatePath('/products');
+  revalidatePath('/cashier');
+  return { ok: true };
+}
+
+/** تعديل بيانات منتج (المالك) */
+export async function updateProductAction(input: unknown) {
+  const parsed = updateProductSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { error } = await supabaseAdmin
+    .from('products')
+    .update({
+      name: parsed.name,
+      unit: parsed.unit,
+      price_sell: roundMoney(parsed.price_sell),
+      price_cost: roundMoney(parsed.price_cost),
+      min_order: roundWeight(parsed.min_order),
+      barcode: parsed.barcode ?? null,
+      category: parsed.category ?? null,
+      description: parsed.description ?? null,
+      image_url: parsed.image_url ?? null,
+      archived: parsed.archived,
+    })
+    .eq('id', parsed.product_id);
+  if (error) throw new ActionError(error.message || 'فشل تعديل المنتج');
+
+  await audit(userId, name, 'product_update', 'products', parsed.product_id, {
+    name: parsed.name,
+    price_sell: parsed.price_sell,
+  });
+  revalidatePath('/products');
+  revalidatePath('/cashier');
+  revalidatePath('/inventory');
+  return { ok: true };
+}
+
+/** إضافة منتج جديد (المالك) */
+export async function createProductAction(input: unknown) {
+  const parsed = createProductSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data, error } = await supabaseAdmin
+    .from('products')
+    .insert({
+      name: parsed.name,
+      unit: parsed.unit,
+      price_sell: roundMoney(parsed.price_sell),
+      price_cost: roundMoney(parsed.price_cost),
+      min_order: roundWeight(parsed.min_order),
+      barcode: parsed.barcode ?? null,
+      category: parsed.category ?? null,
+      description: parsed.description ?? null,
+      archived: false,
+      image_url: parsed.image_url ?? null,
+    })
+    .select('id')
+    .single();
+  if (error) throw new ActionError(error.message || 'فشل إضافة المنتج');
+
+  await audit(userId, name, 'product_create', 'products', data.id, { name: parsed.name });
+  revalidatePath('/products');
+  revalidatePath('/cashier');
+  return { ok: true, id: data.id };
+}
+
+/** أرشفة منتج (المالك) */
+export async function archiveProductAction(productId: string) {
+  const { userId, name } = await checkRole(['owner']);
+  const { error } = await supabaseAdmin
+    .from('products')
+    .update({ archived: true })
+    .eq('id', productId);
+  if (error) throw new ActionError(error.message || 'فشل أرشفة المنتج');
+  await audit(userId, name, 'product_archive', 'products', productId, {});
+  revalidatePath('/products');
+  return { ok: true };
+}
+
+/** حذف ناعم لفاتورة (المالك فقط — يُفحص أيضاً في قاعدة البيانات) */
+export async function softDeleteSaleAction(input: unknown) {
+  const parsed = softDeleteSaleSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { error } = await supabaseAdmin
+    .from('sales')
+    .update({ deleted_at: new Date().toISOString(), status: 'voided' })
+    .eq('id', parsed.sale_id);
+  if (error) throw new ActionError(error.message || 'فشل حذف الفاتورة');
+
+  await audit(userId, name, 'sale_delete', 'sales', parsed.sale_id, {});
+  revalidatePath('/invoices');
+  return { ok: true };
+}
+
+// ===========================================================================
+// العملاء
+// ===========================================================================
+
+/** إضافة عميل (المالك) */
+export async function createCustomerAction(input: unknown) {
+  const parsed = customerSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data, error } = await supabaseAdmin
+    .from('customers')
+    .insert({ name: parsed.name, phone: parsed.phone ?? null, notes: parsed.notes ?? null })
+    .select('id')
+    .single();
+  if (error) throw new ActionError(error.message || 'فشل إضافة العميل');
+
+  await audit(userId, name, 'customer_create', 'customers', data.id, { name: parsed.name });
+  revalidatePath('/customers');
+  return { ok: true, id: data.id };
+}
+
+/** تسجيل سداد عميل آجل (المالك) */
+export async function customerPaymentAction(input: unknown) {
+  const parsed = customerPaymentSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data: customer, error: fetchError } = await supabaseAdmin
+    .from('customers')
+    .select('balance')
+    .eq('id', parsed.customer_id)
+    .single();
+  if (fetchError) throw new ActionError(fetchError.message || 'العميل غير موجود');
+
+  const newBalance = roundMoney(Math.max((customer.balance as number) - parsed.amount, 0));
+  const { error: updateError } = await supabaseAdmin
+    .from('customers')
+    .update({ balance: newBalance })
+    .eq('id', parsed.customer_id);
+  if (updateError) throw new ActionError(updateError.message || 'فشل تسجيل السداد');
+
+  await audit(userId, name, 'customer_payment', 'customers', parsed.customer_id, {
+    amount: parsed.amount,
+    new_balance: newBalance,
+  });
+  revalidatePath('/customers');
+  return { ok: true, balance: newBalance };
+}
