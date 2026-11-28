@@ -12,7 +12,7 @@ export default async function ReportsPage() {
     supabaseServer
       .from('sales')
       .select('id, type, total, discount, created_at')
-      .eq('deleted_at', null)
+      .is('deleted_at', null)
       .gte('created_at', new Date(Date.now() - 30 * 86400000).toISOString()),
     supabaseServer
       .from('sale_items')

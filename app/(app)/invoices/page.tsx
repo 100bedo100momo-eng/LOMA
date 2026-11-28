@@ -29,7 +29,7 @@ export default async function InvoicesPage({
     .select(
       'id, invoice_no, type, total, subtotal, discount, paid_amount, payment_method, customer_name, seller_id, created_at, deleted_at'
     )
-    .eq('deleted_at', null);
+    .is('deleted_at', null);
 
   if (type !== 'all') query = query.eq('type', type);
   query = query.order('created_at', { ascending: false }).limit(200);
