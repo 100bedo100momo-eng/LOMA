@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase/client';
-import type { Profile, Role } from '@/lib/types';
+import type { Profile } from '@/lib/types';
 
 interface AuthContextValue {
   profile: Profile | null;
@@ -59,9 +59,3 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** توجيه حسب الدور للصفحة الرئيسية */
-export function roleHome(role: Role): string {
-  if (role === 'owner') return '/dashboard';
-  if (role === 'seller') return '/cashier';
-  return '/inventory';
-}
