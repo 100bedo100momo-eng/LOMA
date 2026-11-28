@@ -209,3 +209,58 @@ export interface AuditLog {
   details: Record<string, unknown>;
   created_at: string;
 }
+
+// ===========================================================================
+// الطلبيات والتحصيل والإشعارات (0004)
+// ===========================================================================
+
+export type OrderStatus = 'open' | 'ready' | 'done' | 'cancelled';
+
+export interface OrderItem {
+  id?: string;
+  product_id: string | null;
+  product_name: string;
+  quantity: number;
+  unit_price: number;
+  amount: number;
+}
+
+export interface Order {
+  id: string;
+  order_no: string;
+  customer_id: string | null;
+  customer_name: string | null;
+  phone: string | null;
+  status: OrderStatus;
+  total: number;
+  note: string | null;
+  created_at: string;
+  order_items?: OrderItem[];
+}
+
+export type PaymentMethod = 'cash' | 'wallet' | 'instapay' | 'card' | 'credit';
+
+export interface Collection {
+  id: string;
+  collection_no: string;
+  customer_id: string | null;
+  customer_name: string | null;
+  amount: number;
+  method: PaymentMethod;
+  note: string | null;
+  created_at: string;
+}
+
+export type NotificationKind = 'invoice' | 'collection' | 'supply' | 'order';
+
+export interface AppNotification {
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  body: string | null;
+  amount: number | null;
+  ref_table: string | null;
+  ref_id: string | null;
+  read_at: string | null;
+  created_at: string;
+}

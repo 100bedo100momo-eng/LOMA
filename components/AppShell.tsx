@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase/client';
+import { NotificationBell } from '@/components/NotificationBell';
+import { QuickActions } from '@/components/QuickActions';
 import type { Role } from '@/lib/types';
 
 export interface NavItem {
@@ -24,6 +26,19 @@ export const NAV_ITEMS: NavItem[] = [
       <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <rect x="3" y="3" width="7" height="9" rx="1" /><rect x="14" y="3" width="7" height="5" rx="1" />
         <rect x="14" y="12" width="7" height="9" rx="1" /><rect x="3" y="16" width="7" height="5" rx="1" />
+      </svg>
+    ),
+  },
+  // المالك + البائع — الطلبيات
+  {
+    href: '/orders',
+    label: 'الطلبيات',
+    roles: ['owner', 'seller'],
+    icon: (
+      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+        <rect x="9" y="3" width="6" height="4" rx="1" />
+        <path d="M9 12h6M9 16h4" />
       </svg>
     ),
   },
@@ -227,6 +242,18 @@ export function AppShell({ role, fullName, children }: AppShellProps) {
             </span>
           </Link>
           <div className="flex items-center gap-2">
+            {role === 'owner' && <NotificationBell />}
+            <Link
+              href="/password"
+              className="rounded-xl border border-olive-200 px-2 py-1.5 text-olive-700 transition hover:bg-olive-100 dark:border-olive-800 dark:text-olive-200 dark:hover:bg-olive-900/50"
+              aria-label="تغيير كلمة المرور"
+              title="تغيير كلمة المرور"
+            >
+              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="8" cy="15" r="4" />
+                <path d="M10.85 12.15 19 4l2 2-2 2 2 2-2 2-2-2-2.15 2.15" />
+              </svg>
+            </Link>
             <span className="badge-green hidden sm:inline-flex">
               {ROLE_LABELS[role]}
             </span>
@@ -300,6 +327,9 @@ export function AppShell({ role, fullName, children }: AppShellProps) {
           })}
         </div>
       </nav>
+
+      {/* إجراءات سريعة (طلب / فاتورة / منتج) */}
+      <QuickActions role={role} />
     </div>
   );
 }

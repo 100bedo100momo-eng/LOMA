@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { getProfile } from './auth';
 import { supabaseServer } from './supabase/server';
 import { supabaseAdmin } from './supabase/admin';
+import { createClient } from '@supabase/supabase-js';
 import {
   createSaleSchema,
   createReturnSchema,
@@ -22,6 +23,10 @@ import {
   softDeleteSaleSchema,
   customerSchema,
   customerPaymentSchema,
+  createOrderSchema,
+  orderStatusSchema,
+  createCollectionSchema,
+  changePasswordSchema,
 } from './validation';
 import { roundMoney, roundWeight } from './format';
 import { ActionError } from './errors';
@@ -595,5 +600,187 @@ export async function resetUserPasswordAction(input: unknown) {
     throw new ActionError(updateError.message || 'فشل إعادة ضبط كلمة المرور');
   }
 
+  return { ok: true };
+}
+
+// ===========================================================================
+// الطلبيات (طلبات العملاء)
+// ===========================================================================
+
+/** إنشاء طلب جديد — متاح للمالك والبائع، ويُنشئ إشعاراً للمالك تلقائياً */
+export async function createOrderAction(input: unknown) {
+  const parsed = createOrderSchema.parse(input);
+  const { userId, name } = await checkRole(['owner', 'seller']);
+
+  const items = parsed.items.map((item) => ({
+    product_id: item.product_id ?? null,
+    product_name: item.product_name,
+    quantity: roundWeight(item.quantity),
+    unit_price: roundMoney(item.unit_price),
+    amount: roundMoney(item.amount ?? item.quantity * item.unit_price),
+  }));
+  const total = roundMoney(items.reduce((sum, item) => sum + item.amount, 0));
+
+  const { data: order, error } = await supabaseAdmin
+    .from('orders')
+    .insert({
+      customer_id: parsed.customer_id ?? null,
+      customer_name: parsed.customer_name ?? null,
+      phone: parsed.phone ?? null,
+      note: parsed.note ?? null,
+      total,
+      created_by: userId,
+    })
+    .select('id, order_no')
+    .single();
+  if (error) throw new ActionError(error.message || 'فشل إنشاء الطلب');
+
+  const { error: itemsError } = await supabaseAdmin
+    .from('order_items')
+    .insert(items.map((item) => ({ ...item, order_id: order.id })));
+  if (itemsError) {
+    await supabaseAdmin.from('orders').delete().eq('id', order.id);
+    throw new ActionError(itemsError.message || 'فشل حفظ أصناف الطلب');
+  }
+
+  await audit(userId, name, 'order_create', 'orders', order.id, {
+    order_no: order.order_no,
+    total,
+  });
+  revalidatePath('/orders');
+  revalidatePath('/notifications');
+  return { ok: true, id: order.id, order_no: order.order_no };
+}
+
+/** تغيير حالة الطلب (تحضير / تم التسليم / إلغاء) */
+export async function setOrderStatusAction(input: unknown) {
+  const parsed = orderStatusSchema.parse(input);
+  const { userId, name } = await checkRole(['owner', 'seller']);
+
+  const { error } = await supabaseAdmin
+    .from('orders')
+    .update({ status: parsed.status, updated_at: new Date().toISOString() })
+    .eq('id', parsed.order_id);
+  if (error) throw new ActionError(error.message || 'فشل تحديث حالة الطلب');
+
+  await audit(userId, name, 'order_status', 'orders', parsed.order_id, { status: parsed.status });
+  revalidatePath('/orders');
+  return { ok: true };
+}
+
+// ===========================================================================
+// فواتير التحصيل (سداد)
+// ===========================================================================
+
+/** تسجيل فاتورة تحصيل — تُنشئ إشعاراً للمالك وتخصم من رصيد العميل */
+export async function createCollectionAction(input: unknown) {
+  const parsed = createCollectionSchema.parse(input);
+  const { userId, name } = await checkRole(['owner', 'seller']);
+
+  let customerName = parsed.customer_name ?? null;
+  let currentBalance: number | null = null;
+
+  if (parsed.customer_id) {
+    const { data: customer, error: customerError } = await supabaseAdmin
+      .from('customers')
+      .select('name, balance')
+      .eq('id', parsed.customer_id)
+      .single();
+    if (customerError) throw new ActionError('العميل غير موجود');
+    customerName = customer.name as string;
+    currentBalance = Number(customer.balance ?? 0);
+  }
+
+  const { data: collection, error } = await supabaseAdmin
+    .from('collections')
+    .insert({
+      customer_id: parsed.customer_id ?? null,
+      customer_name: customerName,
+      amount: roundMoney(parsed.amount),
+      method: parsed.method,
+      note: parsed.note ?? null,
+      created_by: userId,
+    })
+    .select('id, collection_no')
+    .single();
+  if (error) throw new ActionError(error.message || 'فشل تسجيل التحصيل');
+
+  if (parsed.customer_id && currentBalance !== null) {
+    const newBalance = roundMoney(Math.max(currentBalance - parsed.amount, 0));
+    await supabaseAdmin.from('customers').update({ balance: newBalance }).eq('id', parsed.customer_id);
+  }
+
+  await audit(userId, name, 'collection_create', 'collections', collection.id, {
+    collection_no: collection.collection_no,
+    amount: parsed.amount,
+    method: parsed.method,
+  });
+  revalidatePath('/invoices');
+  revalidatePath('/customers');
+  revalidatePath('/notifications');
+  return { ok: true, id: collection.id, collection_no: collection.collection_no };
+}
+
+// ===========================================================================
+// الإشعارات (المالك)
+// ===========================================================================
+
+/** تعليم كل الإشعارات كمقروءة */
+export async function markNotificationsReadAction() {
+  const { userId, name } = await checkRole(['owner']);
+
+  const { error } = await supabaseAdmin
+    .from('notifications')
+    .update({ read_at: new Date().toISOString() })
+    .is('read_at', null);
+  if (error) throw new ActionError(error.message || 'فشل تحديث الإشعارات');
+
+  await audit(userId, name, 'notifications_read', 'notifications', null, {});
+  revalidatePath('/notifications');
+  return { ok: true };
+}
+
+// ===========================================================================
+// كلمة المرور الشخصية
+// ===========================================================================
+
+/**
+ * تغيير كلمة المرور للحساب المسجّل حالياً.
+ * يتم التأكد من كلمة المرور الحالية بمحاولة تسجيل دخول معزولة (بدون كوكيز)،
+ * ثم تُحدَّث عبر GoTrue (٦ خانات أو أكثر) أو عبر دالة قاعدة البيانات للأرقام القصيرة.
+ */
+export async function changePasswordAction(input: unknown) {
+  const parsed = changePasswordSchema.parse(input);
+  const { userId, name } = await checkRole(['owner', 'seller', 'storekeeper']);
+
+  const { data: userData, error: userError } = await supabaseAdmin.auth.admin.getUserById(userId);
+  const email = userData?.user?.email;
+  if (userError || !email) throw new ActionError('تعذّر قراءة بيانات الحساب');
+
+  const verifier = createClient(
+    process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    { auth: { persistSession: false, autoRefreshToken: false } }
+  );
+  const { error: verifyError } = await verifier.auth.signInWithPassword({
+    email,
+    password: parsed.current,
+  });
+  if (verifyError) throw new ActionError('كلمة المرور الحالية غير صحيحة');
+
+  if (parsed.next.length < 6) {
+    const { error } = await supabaseAdmin.rpc('rpc_set_user_password', {
+      p_uid: userId,
+      p_password: parsed.next,
+    });
+    if (error) throw new ActionError(error.message || 'فشل تغيير كلمة المرور');
+  } else {
+    const { error } = await supabaseAdmin.auth.admin.updateUserById(userId, {
+      password: parsed.next,
+    });
+    if (error) throw new ActionError(error.message || 'فشل تغيير كلمة المرور');
+  }
+
+  await audit(userId, name, 'password_change', 'profiles', userId, {});
   return { ok: true };
 }

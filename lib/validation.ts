@@ -215,3 +215,46 @@ export const customerPaymentSchema = z.object({
   customer_id: z.string().uuid(),
   amount: moneySchema,
 });
+
+// ===========================================================================
+// الطلبيات والتحصيل وكلمة المرور (0004)
+// ===========================================================================
+
+/** صنف داخل طلب */
+export const orderItemSchema = z.object({
+  product_id: z.string().uuid().nullable().optional(),
+  product_name: textSchema(120),
+  quantity: quantitySchema,
+  unit_price: moneySchema,
+  amount: moneySchema.optional(),
+});
+
+/** إنشاء طلب جديد */
+export const createOrderSchema = z.object({
+  customer_id: z.string().uuid().nullable().optional(),
+  customer_name: z.string().trim().max(100).nullable().optional(),
+  phone: z.string().trim().max(30).nullable().optional(),
+  note: z.string().trim().max(500).nullable().optional(),
+  items: z.array(orderItemSchema).min(1, 'أضف صنفاً واحداً على الأقل').max(100),
+});
+
+/** حالة الطلب */
+export const orderStatusSchema = z.object({
+  order_id: z.string().uuid(),
+  status: z.enum(['open', 'ready', 'done', 'cancelled']),
+});
+
+/** فاتورة تحصيل (سداد من عميل) */
+export const createCollectionSchema = z.object({
+  customer_id: z.string().uuid().nullable().optional(),
+  customer_name: z.string().trim().max(100).nullable().optional(),
+  amount: priceSchema,
+  method: z.enum(['cash', 'wallet', 'instapay', 'card', 'credit']).default('cash'),
+  note: z.string().trim().max(500).nullable().optional(),
+});
+
+/** تغيير كلمة المرور الشخصية */
+export const changePasswordSchema = z.object({
+  current: z.string().min(1, 'اكتب كلمة المرور الحالية').max(72),
+  next: z.string().min(4, 'كلمة المرور 4 خانات على الأقل').max(72),
+});

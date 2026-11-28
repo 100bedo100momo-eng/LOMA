@@ -36,6 +36,10 @@ export default function ProductsPage() {
 
   useEffect(() => {
     load();
+    // فتح نافذة «منتج جديد» عند الوصول من زر الإجراءات السريعة
+    if (typeof window !== 'undefined' && window.location.search.includes('new=1')) {
+      setCreating(true);
+    }
   }, [load]);
 
   const archive = async (p: Product) => {

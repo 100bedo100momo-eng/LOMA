@@ -2,6 +2,15 @@ import { requireRole } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
 import Link from 'next/link';
 import { formatDateTime, formatMoney } from '@/lib/format';
+import type { Collection } from '@/lib/types';
+
+const METHOD_LABEL: Record<string, string> = {
+  cash: 'نقدي',
+  wallet: 'محفظة',
+  instapay: 'إنستاباي',
+  card: 'بطاقة',
+  credit: 'آجل',
+};
 
 export default async function InvoicesPage({
   searchParams,
@@ -30,6 +39,14 @@ export default async function InvoicesPage({
     .select('id, full_name')
     .eq('role', 'seller');
 
+  const { data: collectionsData } = await supabaseServer
+    .from('collections')
+    .select('id, collection_no, customer_name, amount, method, created_at')
+    .order('created_at', { ascending: false })
+    .limit(50);
+
+  const collections = (collectionsData ?? []) as unknown as Collection[];
+
   const sellerName = (id: string) =>
     (sellers as { id: string; full_name: string | null }[] | null)?.find((s) => s.id === id)?.full_name || '—';
 
@@ -50,9 +67,14 @@ export default async function InvoicesPage({
 
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <h1 className="text-2xl font-extrabold text-olive-800 dark:text-olive-50">الفواتير</h1>
-        <p className="text-sm text-olive-500 dark:text-olive-400">سجل كامل للبيع والمرتجع مع الفلاتر</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold text-olive-800 dark:text-olive-50">الفواتير</h1>
+          <p className="text-sm text-olive-500 dark:text-olive-400">سجل كامل للبيع والمرتجع مع الفلاتر</p>
+        </div>
+        <Link href="/invoices/new" className="btn-primary">
+          + فاتورة جديدة
+        </Link>
       </div>
 
       {/* الإجماليات */}
@@ -146,6 +168,44 @@ export default async function InvoicesPage({
                       {s.type === 'sale' ? '+' : '-'}
                       {formatMoney(s.total)}
                     </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* فواتير التحصيل */}
+      <div className="card p-5">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-olive-800 dark:text-olive-50">فواتير التحصيل (سداد)</h2>
+          <Link href="/invoices/new" className="text-xs font-semibold text-olive-600 hover:underline dark:text-olive-300">
+            تسجيل تحصيل +
+          </Link>
+        </div>
+        {collections.length === 0 ? (
+          <p className="py-6 text-center text-sm text-olive-400">لا توجد فواتير تحصيل</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-olive-200 text-olive-500 dark:border-olive-800">
+                  <th className="py-2 pr-3 text-right font-semibold">الرقم</th>
+                  <th className="py-2 pr-3 text-right font-semibold">العميل</th>
+                  <th className="py-2 pr-3 text-right font-semibold">الطريقة</th>
+                  <th className="py-2 pr-3 text-right font-semibold">التاريخ</th>
+                  <th className="py-2 text-right font-semibold">المبلغ</th>
+                </tr>
+              </thead>
+              <tbody>
+                {collections.map((c) => (
+                  <tr key={c.id} className="border-b border-olive-100 dark:border-olive-900/50">
+                    <td className="py-2 pr-3 font-semibold">{c.collection_no}</td>
+                    <td className="py-2 pr-3 text-olive-600 dark:text-olive-300">{c.customer_name || '—'}</td>
+                    <td className="py-2 pr-3 text-olive-500">{METHOD_LABEL[c.method] || c.method}</td>
+                    <td className="py-2 pr-3 text-olive-500">{formatDateTime(c.created_at)}</td>
+                    <td className="py-2 text-right font-bold text-green-600">+{formatMoney(c.amount)}</td>
                   </tr>
                 ))}
               </tbody>

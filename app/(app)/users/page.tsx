@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase/client';
-import { createUserAction, updateRoleAction } from '@/lib/actions';
+import { createUserAction, resetUserPasswordAction, updateRoleAction } from '@/lib/actions';
 import { ActionError } from '@/lib/errors';
 import { Notice, SubmitButton } from '@/components/ui';
 import type { Role } from '@/lib/types';
@@ -23,6 +23,32 @@ export default function UsersPage() {
   const [newPassword, setNewPassword] = useState('');
   const [newName, setNewName] = useState('');
   const [newRole, setNewRole] = useState<Role>('seller');
+
+  // إعادة ضبط كلمة مرور مستخدم
+  const [pwUser, setPwUser] = useState<{ id: string; label: string } | null>(null);
+  const [pwValue, setPwValue] = useState('');
+  const [pwLoading, setPwLoading] = useState(false);
+
+  const resetPassword = async () => {
+    if (!pwUser) return;
+    setError('');
+    setSuccess('');
+    if (pwValue.trim().length < 4) {
+      setError('كلمة المرور 4 خانات على الأقل');
+      return;
+    }
+    setPwLoading(true);
+    try {
+      await resetUserPasswordAction({ userId: pwUser.id, password: pwValue.trim() });
+      setSuccess(`تم تغيير كلمة مرور ${pwUser.label}`);
+      setPwUser(null);
+      setPwValue('');
+    } catch (e) {
+      setError(e instanceof ActionError ? e.message : 'فشل تغيير كلمة المرور');
+    } finally {
+      setPwLoading(false);
+    }
+  };
 
   const load = useCallback(async () => {
     const { data: profiles, error } = await supabase
@@ -106,7 +132,8 @@ export default function UsersPage() {
                   <th className="py-2 pr-3 text-right font-semibold">الاسم</th>
                   <th className="py-2 pr-3 text-right font-semibold">رقم الدخول</th>
                   <th className="py-2 pr-3 text-right font-semibold">الدور</th>
-                  <th className="py-2 text-right font-semibold">تغيير الدور</th>
+                  <th className="py-2 pr-3 text-right font-semibold">تغيير الدور</th>
+                  <th className="py-2 text-right font-semibold">كلمة المرور</th>
                 </tr>
               </thead>
               <tbody>
@@ -119,7 +146,7 @@ export default function UsersPage() {
                         {ROLE_LABEL[u.role]}
                       </span>
                     </td>
-                    <td className="py-2">
+                    <td className="py-2 pl-2">
                       <select
                         className="input !py-1.5 text-xs"
                         value={u.role}
@@ -130,6 +157,18 @@ export default function UsersPage() {
                         <option value="storekeeper">أمين مخزن</option>
                         <option value="owner">مالك</option>
                       </select>
+                    </td>
+                    <td className="py-2">
+                      <button
+                        type="button"
+                        className="btn-secondary !px-2 !py-1 text-xs"
+                        onClick={() => {
+                          setPwUser({ id: u.id, label: u.full_name || u.login_no || '' });
+                          setPwValue('');
+                        }}
+                      >
+                        تغيير
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -172,6 +211,32 @@ export default function UsersPage() {
                 </select>
               </div>
               <SubmitButton onClick={addUser}>إنشاء الحساب</SubmitButton>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pwUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="card w-full max-w-sm p-5">
+            <h2 className="mb-1 text-lg font-bold text-olive-800 dark:text-olive-50">كلمة مرور جديدة</h2>
+            <p className="mb-3 text-xs text-olive-500 dark:text-olive-400">{pwUser.label}</p>
+            <input
+              className="input"
+              type="password"
+              inputMode="numeric"
+              autoFocus
+              value={pwValue}
+              onChange={(e) => setPwValue(e.target.value)}
+              placeholder="4 أرقام أو أكثر"
+            />
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" className="btn-secondary" onClick={() => setPwUser(null)}>
+                إلغاء
+              </button>
+              <SubmitButton type="button" loading={pwLoading} onClick={resetPassword}>
+                حفظ
+              </SubmitButton>
             </div>
           </div>
         </div>

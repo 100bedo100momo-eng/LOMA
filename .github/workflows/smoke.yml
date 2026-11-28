@@ -50,7 +50,7 @@ jobs:
             esac
             echo "-- mobile bar markup on /dashboard --"
             curl -sS -H "Cookie: $COOKIE" "$SITE/dashboard" | grep -o 'no-scrollbar\|snap-mandatory\|overscroll-x-contain' | sort -u | head -5
-            for p in / /dashboard /cashier /products /inventory /purchases /suppliers /deliveries /shifts /reports /invoices /customers /expenses /users /audit; do
+            for p in / /dashboard /cashier /products /inventory /purchases /suppliers /deliveries /shifts /reports /invoices /invoices/new /orders /notifications /password /customers /expenses /users /audit; do
               printf '%-12s ' "$p"
               curl -sS -o /tmp/p.html -w 'status=%{http_code} ' -H "Cookie: $COOKIE" "$SITE$p" || echo ERR
               if grep -q 'Application error' /tmp/p.html; then echo -n 'APP_ERROR '; fi
