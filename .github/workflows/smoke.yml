@@ -2,32 +2,49 @@ name: smoke
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   smoke:
     runs-on: ubuntu-latest
     steps:
-      - name: site status
+      - uses: actions/checkout@v4
+      - name: run checks
+        env:
+          ANON: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd2ZW9sdmZkenhhc2ZzanF4dXViIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NDUwMDEsImV4cCI6MjExMTQyMTAwMX0.TsJ6zdjOIEwsiNQkhC8d7l2IV1B-alpxBAtdfjfXuSQ
+          SITE: https://loma-flax.vercel.app
         run: |
-          echo "=== GET / ==="
-          curl -sS -o /tmp/root.html -D /tmp/root.h -w 'status=%{http_code}\n' https://loma-flax.vercel.app/ || true
-          head -c 1200 /tmp/root.h || true
-          echo "=== body markers ==="
+          exec > smoke.log 2>&1
+          echo "== GET / =="
+          curl -sS -o /tmp/root.html -D /tmp/root.h -w 'status=%{http_code} redirect=%{redirect_url}\n' "$SITE/" || true
+          head -c 1500 /tmp/root.h || true
+          echo "== root body markers =="
           grep -o 'Application error[^<]*' /tmp/root.html | head -2 || true
           grep -o 'Digest: [0-9]*' /tmp/root.html | head -2 || true
           grep -o '<title>[^<]*</title>' /tmp/root.html | head -2 || true
-          echo "=== GET /login ==="
-          curl -sS -o /tmp/login.html -D /tmp/login.h -w 'status=%{http_code}\n' https://loma-flax.vercel.app/login || true
-          head -c 800 /tmp/login.h || true
-          grep -c 'لوما' /tmp/login.html || true
-      - name: supabase auth
-        env:
-          ANON: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd2ZW9sdmZkenhhc2ZzanF4dXViIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NDUwMDEsImV4cCI6MjExMTQyMTAwMX0.TsJ6zdjOIEwsiNQkhC8d7l2IV1B-alpxBAtdfjfXuSQ
-        run: |
-          echo "=== rpc_login_resolve ==="
+          echo "== GET /login =="
+          curl -sS -o /tmp/login.html -D /tmp/login.h -w 'status=%{http_code}\n' "$SITE/login" || true
+          head -c 1000 /tmp/login.h || true
+          echo "login_title:"; grep -o '<title>[^<]*</title>' /tmp/login.html | head -2 || true
+          echo "error_markers:"; grep -o 'Application error[^<]*' /tmp/login.html | head -1 || true
+          echo "login_no_input:"; grep -c 'رقم الدخول' /tmp/login.html || true
+          echo "== GET /dashboard (no cookies) =="
+          curl -sS -o /dev/null -D /tmp/dash.h -w 'status=%{http_code}\n' "$SITE/dashboard" || true
+          grep -i '^location' /tmp/dash.h || true
+          echo "== supabase rpc_login_resolve =="
           curl -sS -X POST "https://gveolvfdzxasfsjqxuub.supabase.co/rest/v1/rpc/rpc_login_resolve" \
             -H "apikey: $ANON" -H "Authorization: Bearer $ANON" -H "Content-Type: application/json" \
             -d '{"p_login_no":"1001"}' | head -c 400; echo
-          echo "=== password login ==="
+          echo "== supabase password login 1001/1234 =="
           curl -sS -X POST "https://gveolvfdzxasfsjqxuub.supabase.co/auth/v1/token?grant_type=password" \
             -H "apikey: $ANON" -H "Content-Type: application/json" \
-            -d '{"email":"owner@loma.local","password":"1234"}' | head -c 300; echo
+            -d '{"email":"owner@loma.local","password":"1234"}' | head -c 250; echo
+      - name: publish log to smoke-logs branch
+        run: |
+          git config user.name smoke-bot
+          git config user.email smoke@local
+          git checkout -q --orphan smoke-logs-tmp || true
+          git rm -rq --cached . >/dev/null 2>&1 || true
+          git add -f smoke.log
+          git commit -q -m "smoke log $(date -u +%FT%TZ)"
+          git push -f origin HEAD:smoke-logs
