@@ -143,6 +143,17 @@ jobs:
               '| app-error:', html.includes('Application error'));
             const printPage = await fetch(`${SITE}/invoices/${invoice.id}?print=1`, { headers: { cookie: owner.cookie } });
             console.log('/invoices/[id]?print=1 HTTP', printPage.status);
+            const plain = html
+              .replace(/<script[\s\S]*?<\/script>/g, ' ')
+              .replace(/<[^>]+>/g, ' ')
+              .replace(/&[a-z]+;/g, ' ')
+              .replace(/\s+/g, ' ');
+            const at = plain.indexOf('الإجمالي');
+            console.log('sheet text:', plain.slice(Math.max(0, at - 260), at + 240));
+            console.log('money markers:', 'ج.م x' + (plain.match(/ج\.م/g) || []).length, '| digits:', (plain.match(/[0-9٠-٩]/g) || []).length);
+            const receiptPage = await fetch(`${SITE}/invoices/${invoice.id}/receipt`, { headers: { cookie: owner.cookie } });
+            const receiptHtml = await receiptPage.text();
+            console.log('/invoices/[id]/receipt HTTP', receiptPage.status, '| thermal:', receiptHtml.includes('receipt-print'), '| app-error:', receiptHtml.includes('Application error'));
 
             const listPage = await fetch(`${SITE}/invoices`, { headers: { cookie: owner.cookie } });
             const listHtml = await listPage.text();
