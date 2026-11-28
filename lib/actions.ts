@@ -545,3 +545,30 @@ export async function customerPaymentAction(input: unknown) {
   revalidatePath('/customers');
   return { ok: true, balance: newBalance };
 }
+
+/**
+ * إعادة ضبط كلمة المرور لحساب مستخدم عبر واجهة GoTrue admin API.
+ * يُولِّد GoTrue الهاش نفسه الذي يستخدمه `signInWithPassword`، لذا هذه هي الطريقة
+ * الوحيدة المؤكدة للحصول على hash متوافق مع التحقق عند تسجيل الدخول — حتى لو
+ * كان hash الموجود في `auth.users` صحيحاً من ناحية bcrypt، فقد لا يطابق ما يتوقعه
+ * الـ auth في حالات التوافق الخاصة (مثل إعدادات الأمان/hash legacy).
+ */
+export async function resetUserPasswordAction(input: unknown) {
+  const parsed = z
+    .object({
+      userId: z.string().uuid(),
+      password: z.string().min(4).max(72),
+    })
+    .parse(input);
+
+  const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(
+    parsed.userId,
+    { password: parsed.password },
+  );
+
+  if (updateError) {
+    throw new ActionError(updateError.message || 'فشل إعادة ضبط كلمة المرور');
+  }
+
+  return { ok: true };
+}
