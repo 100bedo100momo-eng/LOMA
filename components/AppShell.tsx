@@ -207,9 +207,7 @@ export function AppShell({ role, fullName, children }: AppShellProps) {
       <header className="sticky top-0 z-40 border-b border-olive-200/60 bg-white/90 backdrop-blur dark:border-olive-900/60 dark:bg-olive-950/80">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3">
           <Link href={homeHref} className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-olive-600 text-lg font-black text-white shadow-sm">
-              لو
-            </span>
+            <img src="/logo.jpg" alt="لوما" className="h-9 w-9 rounded-xl shadow-sm" />
             <span className="text-xl font-extrabold tracking-tight text-olive-800 dark:text-olive-50">
               لوما
             </span>

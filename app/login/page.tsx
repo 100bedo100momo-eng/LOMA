@@ -54,9 +54,11 @@ function LoginForm() {
     <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-olive-50 p-4 dark:bg-olive-950">
       <div className="card w-full max-w-sm p-7">
         <div className="mb-6 flex flex-col items-center gap-2">
-          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-olive-600 text-2xl font-black text-white shadow-md">
-            لو
-          </span>
+          <img
+            src="/logo.jpg"
+            alt="لوما"
+            className="h-16 w-16 rounded-2xl shadow-md"
+          />
           <h1 className="text-2xl font-extrabold tracking-tight text-olive-800 dark:text-olive-50">
             لوما
           </h1>
