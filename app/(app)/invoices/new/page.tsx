@@ -57,6 +57,8 @@ export default function NewInvoicePage() {
   const [lastCollection, setLastCollection] = useState<{ id: string; collection_no: string; amount: number } | null>(
     null
   );
+  // هل زر الطباعة مفعّل؟ (خاصية يتحكم فيها المالك من الإعدادات)
+  const [invoicePrint, setInvoicePrint] = useState(true);
 
   // ===== فاتورة بيع (استخراج) =====
   const [lines, setLines] = useState<SaleLine[]>([{ ...EMPTY_LINE }]);
@@ -77,7 +79,7 @@ export default function NewInvoicePage() {
   const selectedCustomer = customers.find((c) => c.id === customerId) || null;
 
   const load = useCallback(async () => {
-    const [{ data: rows }, { data: catalog }, { data: collections }] = await Promise.all([
+    const [{ data: rows }, { data: catalog }, { data: collections }, { data: settingRows }] = await Promise.all([
       supabase.from('customers').select('id, name, balance').eq('archived', false).order('name'),
       supabase
         .from('products')
@@ -89,7 +91,12 @@ export default function NewInvoicePage() {
         .select('id, collection_no, customer_name, amount, method, note, created_at')
         .order('created_at', { ascending: false })
         .limit(6),
+      supabase.from('app_settings').select('key, value').eq('key', 'features'),
     ]);
+    const featuresRow = (settingRows ?? [])[0] as { value?: { invoice_print?: boolean } } | undefined;
+    if (featuresRow?.value && typeof featuresRow.value.invoice_print === 'boolean') {
+      setInvoicePrint(featuresRow.value.invoice_print);
+    }
     setCustomers((rows ?? []) as unknown as CustomerLite[]);
     setProducts((catalog ?? []) as unknown as ProductLite[]);
     setRecent((collections ?? []) as unknown as Collection[]);
@@ -279,20 +286,24 @@ export default function NewInvoicePage() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Link
-                href={`/invoices/${lastSale.id}?print=1`}
-                target="_blank"
-                className="btn-primary !py-2 text-xs"
-              >
-                🖨 طباعة الفاتورة
-              </Link>
-              <Link
-                href={`/invoices/${lastSale.id}/receipt?print=1`}
-                target="_blank"
-                className="btn-ghost border border-olive-300 !py-2 text-xs dark:border-olive-700"
-              >
-                🧾 إيصال حراري
-              </Link>
+              {invoicePrint && (
+                <>
+                  <Link
+                    href={`/invoices/${lastSale.id}?print=1`}
+                    target="_blank"
+                    className="btn-primary !py-2 text-xs"
+                  >
+                    🖨 طباعة الفاتورة
+                  </Link>
+                  <Link
+                    href={`/invoices/${lastSale.id}/receipt?print=1`}
+                    target="_blank"
+                    className="btn-ghost border border-olive-300 !py-2 text-xs dark:border-olive-700"
+                  >
+                    🧾 إيصال حراري
+                  </Link>
+                </>
+              )}
               <Link href={`/invoices/${lastSale.id}`} className="btn-ghost border border-olive-200 !py-2 text-xs dark:border-olive-800">
                 انتقل لصفحة طباعة الفاتورة
               </Link>
@@ -311,20 +322,24 @@ export default function NewInvoicePage() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Link
-                href={`/invoices/collection/${lastCollection.id}?print=1`}
-                target="_blank"
-                className="btn-primary !py-2 text-xs"
-              >
-                🖨 طباعة الفاتورة
-              </Link>
-              <Link
-                href={`/invoices/collection/${lastCollection.id}/receipt?print=1`}
-                target="_blank"
-                className="btn-ghost border border-olive-300 !py-2 text-xs dark:border-olive-700"
-              >
-                🧾 إيصال حراري
-              </Link>
+              {invoicePrint && (
+                <>
+                  <Link
+                    href={`/invoices/collection/${lastCollection.id}?print=1`}
+                    target="_blank"
+                    className="btn-primary !py-2 text-xs"
+                  >
+                    🖨 طباعة الفاتورة
+                  </Link>
+                  <Link
+                    href={`/invoices/collection/${lastCollection.id}/receipt?print=1`}
+                    target="_blank"
+                    className="btn-ghost border border-olive-300 !py-2 text-xs dark:border-olive-700"
+                  >
+                    🧾 إيصال حراري
+                  </Link>
+                </>
+              )}
               <Link
                 href={`/invoices/collection/${lastCollection.id}`}
                 className="btn-ghost border border-olive-200 !py-2 text-xs dark:border-olive-800"

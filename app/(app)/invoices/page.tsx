@@ -1,4 +1,4 @@
-import { requireRole } from '@/lib/auth';
+import { requirePermission } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
 import Link from 'next/link';
 import { formatDateTime, formatMoney } from '@/lib/format';
@@ -18,7 +18,7 @@ export default async function InvoicesPage({
 }: {
   searchParams: Promise<{ type?: string; q?: string }>;
 }) {
-  await requireRole(['owner']);
+  await requirePermission('invoices');
 
   const params = await searchParams;
   const type = params.type || 'sale';

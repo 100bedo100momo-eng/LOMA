@@ -1,10 +1,10 @@
-import { requireRole } from '@/lib/auth';
+import { requirePermission } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
 import { formatMoney } from '@/lib/format';
 
 /** صفحة الموردين — المالك فقط، مع كشف حساب لكل مورد */
 export default async function SuppliersPage() {
-  await requireRole(['owner']);
+  await requirePermission('suppliers');
 
   const { data: suppliers } = await supabaseServer
     .from('suppliers')

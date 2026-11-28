@@ -28,10 +28,13 @@ import {
   orderStatusSchema,
   createCollectionSchema,
   changePasswordSchema,
+  settingsSchema,
 } from './validation';
 import { roundMoney, roundWeight } from './format';
 import { ActionError } from './errors';
 import type { Role } from './types';
+import { can, parseFeatures, parsePermissions, type PermKey } from './permissions';
+import { getSettings } from './settings';
 import { z } from 'zod';
 
 /** فحص الدور قبل أي عملية (الواجهة وحدها ليست حماية) */
@@ -40,6 +43,26 @@ async function checkRole(allowed: Role[]): Promise<{ userId: string; name: strin
   if (!profile) throw new ActionError('يجب تسجيل الدخول أولاً');
   if (!profile.active) throw new ActionError('الحساب معطل');
   if (!allowed.includes(profile.role)) throw new ActionError('غير مصرّح لك بهذا الإجراء');
+  return {
+    userId: profile.id,
+    name: profile.full_name || profile.id,
+    role: profile.role,
+  };
+}
+
+
+/** فحص صلاحية من إعدادات المالك (بالإضافة إلى الدور) */
+async function checkPermission(keys: PermKey[]): Promise<{ userId: string; name: string; role: Role }> {
+  const profile = await getProfile();
+  if (!profile) throw new ActionError('يجب تسجيل الدخول أولاً');
+  if (!profile.active) throw new ActionError('الحساب معطل');
+
+  if (profile.role !== 'owner') {
+    const settings = await getSettings();
+    const allowed = keys.some((key) => can(profile.role, key, settings.permissions));
+    if (!allowed) throw new ActionError('غير مصرّح لك بهذا الإجراء');
+  }
+
   return {
     userId: profile.id,
     name: profile.full_name || profile.id,
@@ -66,7 +89,7 @@ async function audit(actorId: string, actorName: string, action: string, entity:
 /** تسجيل بيع (ذرّي). idempotency يمنع الفاتورة المكررة عند الضغط المزدوج. */
 export async function createSaleAction(input: unknown) {
   const parsed = createSaleSchema.parse(input);
-  const { userId, name } = await checkRole(['owner', 'seller']);
+  const { userId, name } = await checkPermission(['cashier', 'invoice_new']);
 
   // يُسجّل البيع باسم المستخدم المسجل حالياً فقط
   const sellerId = userId;
@@ -114,7 +137,7 @@ export async function createSaleAction(input: unknown) {
 /** مرتجع كامل أو جزئي (ذرّي) */
 export async function createReturnAction(input: unknown) {
   const parsed = createReturnSchema.parse(input);
-  const { userId, name } = await checkRole(['owner', 'seller']);
+  const { userId, name } = await checkPermission(['cashier', 'invoice_new']);
 
   const items = parsed.items.map((item) => ({
     product_id: item.product_id,
@@ -182,7 +205,7 @@ export async function createPurchaseAction(input: unknown) {
 
 /** تأكيد استلام توريد (البائع) */
 export async function confirmDeliveryAction(purchaseId: string) {
-  const { userId } = await checkRole(['owner', 'seller']);
+  const { userId } = await checkPermission(['deliveries', 'inventory']);
   const { error } = await supabaseServer
     .from('purchases')
     .update({ status: 'received' })
@@ -200,7 +223,7 @@ export async function confirmDeliveryAction(purchaseId: string) {
 /** تشغيلة إنتاج (ذرّية) — أمين المخزن أو المالك */
 export async function createBatchAction(input: unknown) {
   const parsed = createBatchSchema.parse(input);
-  const { userId, name } = await checkRole(['owner', 'storekeeper']);
+  const { userId, name } = await checkPermission(['inventory']);
 
   const { data, error } = await supabaseServer.rpc('rpc_create_batch', {
     p_product_id: parsed.product_id,
@@ -227,7 +250,7 @@ export async function createBatchAction(input: unknown) {
 /** تسوية مخزون / هالك */
 export async function adjustStockAction(input: unknown) {
   const parsed = adjustStockSchema.parse(input);
-  const { userId, name } = await checkRole(['owner', 'storekeeper']);
+  const { userId, name } = await checkPermission(['inventory']);
 
   const { data, error } = await supabaseServer.rpc('rpc_adjust_stock', {
     p_product_id: parsed.product_id,
@@ -251,7 +274,7 @@ export async function adjustStockAction(input: unknown) {
 /** جرد — تسوية حسب الفرق */
 export async function countStockAction(input: unknown) {
   const parsed = countStockSchema.parse(input);
-  const { userId, name } = await checkRole(['owner', 'storekeeper']);
+  const { userId, name } = await checkPermission(['inventory']);
 
   const { data, error } = await supabaseServer.rpc('rpc_count_stock', {
     p_product_id: parsed.product_id,
@@ -277,7 +300,7 @@ export async function countStockAction(input: unknown) {
 /** تسجيل مصروف من درج الكاشير */
 export async function createExpenseAction(input: unknown) {
   const parsed = expenseSchema.parse(input);
-  const { userId } = await checkRole(['owner', 'seller']);
+  const { userId } = await checkPermission(['expenses', 'cashier']);
 
   const { data, error } = await supabaseServer.rpc('rpc_create_expense', {
     p_amount: roundMoney(parsed.amount),
@@ -296,7 +319,7 @@ export async function createExpenseAction(input: unknown) {
 /** فتح وردية بعدّ النقدية */
 export async function openShiftAction(input: unknown) {
   const parsed = openShiftSchema.parse(input);
-  const { userId } = await checkRole(['owner', 'seller']);
+  const { userId } = await checkPermission(['shifts', 'cashier']);
 
   const { data, error } = await supabaseServer.rpc('rpc_open_shift', {
     p_seller_id: userId,
@@ -312,7 +335,7 @@ export async function openShiftAction(input: unknown) {
 /** تقفيل وردية — يعرض المتوقع مقابل المعدود والفرق */
 export async function closeShiftAction(input: unknown) {
   const parsed = closeShiftSchema.parse(input);
-  const { userId } = await checkRole(['owner', 'seller']);
+  const { userId } = await checkPermission(['shifts', 'cashier']);
 
   const { data, error } = await supabaseServer.rpc('rpc_close_shift', {
     p_shift_id: parsed.shift_id,
@@ -563,7 +586,7 @@ export async function softDeleteSaleAction(input: unknown) {
 /** إضافة عميل (المالك) */
 export async function createCustomerAction(input: unknown) {
   const parsed = customerSchema.parse(input);
-  const { userId, name } = await checkRole(['owner']);
+  const { userId, name } = await checkPermission(['customers']);
 
   const { data, error } = await supabaseAdmin
     .from('customers')
@@ -650,7 +673,7 @@ export async function resetUserPasswordAction(input: unknown) {
 /** إنشاء طلب جديد — متاح للمالك والبائع، ويُنشئ إشعاراً للمالك تلقائياً */
 export async function createOrderAction(input: unknown) {
   const parsed = createOrderSchema.parse(input);
-  const { userId, name } = await checkRole(['owner', 'seller']);
+  const { userId, name } = await checkPermission(['orders']);
 
   const items = parsed.items.map((item) => ({
     product_id: item.product_id ?? null,
@@ -695,7 +718,7 @@ export async function createOrderAction(input: unknown) {
 /** تغيير حالة الطلب (تحضير / تم التسليم / إلغاء) */
 export async function setOrderStatusAction(input: unknown) {
   const parsed = orderStatusSchema.parse(input);
-  const { userId, name } = await checkRole(['owner', 'seller']);
+  const { userId, name } = await checkPermission(['orders']);
 
   const { error } = await supabaseAdmin
     .from('orders')
@@ -715,7 +738,7 @@ export async function setOrderStatusAction(input: unknown) {
 /** تسجيل فاتورة تحصيل — تُنشئ إشعاراً للمالك وتخصم من رصيد العميل */
 export async function createCollectionAction(input: unknown) {
   const parsed = createCollectionSchema.parse(input);
-  const { userId, name } = await checkRole(['owner', 'seller']);
+  const { userId, name } = await checkPermission(['invoices', 'invoice_new']);
 
   let customerName = parsed.customer_name ?? null;
   let currentBalance: number | null = null;
@@ -823,4 +846,39 @@ export async function changePasswordAction(input: unknown) {
 
   await audit(userId, name, 'password_change', 'profiles', userId, {});
   return { ok: true };
+}
+
+// ===========================================================================
+// إعدادات المالك (الصلاحيات والخصائص) + الحضور
+// ===========================================================================
+
+/** نبضة حضور — تُحدّث «آخر ظهور/آخر صفحة» للمستخدم الحالي (لا ترمي خطأ للزوار) */
+export async function touchPresenceAction(path: string) {
+  const profile = await getProfile();
+  if (!profile?.id) return { ok: false };
+  const { error } = await supabaseServer.rpc('rpc_touch_presence', {
+    p_path: typeof path === 'string' ? path.slice(0, 120) : null,
+  });
+  if (error) return { ok: false };
+  return { ok: true };
+}
+
+/** حفظ إعدادات الصلاحيات والخصائص — المالك فقط (مفحوصة أيضاً في قاعدة البيانات) */
+export async function saveSettingsAction(input: unknown) {
+  const parsed = settingsSchema.parse(input);
+  const { userId } = await checkRole(['owner']);
+
+  const permissions = parsePermissions(parsed.permissions);
+  const features = parseFeatures(parsed.features);
+
+  const { error } = await supabaseServer.rpc('rpc_save_settings', {
+    p_permissions: permissions,
+    p_features: features,
+    p_actor_id: userId,
+  });
+  if (error) throw new ActionError(error.message || 'فشل حفظ الإعدادات');
+
+  revalidatePath('/', 'layout');
+  revalidatePath('/settings');
+  return { ok: true, permissions, features };
 }

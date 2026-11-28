@@ -1,10 +1,10 @@
-import { requireRole } from '@/lib/auth';
+import { requirePermission } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
 import { formatDate, formatMoney, formatWeight } from '@/lib/format';
 
 /** التقارير — المالك فقط */
 export default async function ReportsPage() {
-  await requireRole(['owner']);
+  await requirePermission('reports');
 
   // مبيعات اليوم + 30 يوم
   const [todayRes, monthRes, topRes, expenseRes] = await Promise.all([

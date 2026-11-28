@@ -1,11 +1,11 @@
-import { requireRole } from '@/lib/auth';
+import { requirePermission } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
 import { Notice } from '@/components/ui';
 import { formatDateTime, formatMoney, formatWeight } from '@/lib/format';
 
 /** صفحة «توصيلات اليوم» — للكاشير (بائع) والمالك */
 export default async function DeliveriesPage() {
-  await requireRole(['owner', 'seller']);
+  await requirePermission('deliveries');
 
   const [res, salesRes] = await Promise.all([
     supabaseServer.rpc('rpc_reorder_suggestions'),

@@ -1,6 +1,8 @@
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { requireRole, OWNER_SELLER } from '@/lib/auth';
+import { getSettings } from '@/lib/settings';
 import { supabaseServer } from '@/lib/supabase/server';
 import { InvoiceToolbar, InvoiceBottomActions } from '@/components/InvoiceToolbar';
 import { formatDateTime, formatMoney } from '@/lib/format';
@@ -27,6 +29,8 @@ export default async function CollectionReceiptPage({
   searchParams: Promise<{ print?: string }>;
 }) {
   const profile = await requireRole(OWNER_SELLER);
+  const settings = await getSettings();
+  if (profile.role !== 'owner' && !settings.features.invoice_print) redirect('/forbidden');
   const { id } = await params;
   const sp = await searchParams;
 

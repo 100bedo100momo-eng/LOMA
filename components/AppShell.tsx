@@ -7,6 +7,7 @@ import { supabase } from '@/lib/supabase/client';
 import { NotificationBell } from '@/components/NotificationBell';
 import { QuickActions } from '@/components/QuickActions';
 import type { Role } from '@/lib/types';
+import { canOpenPath, type FeatureFlags, type PermissionMap } from '@/lib/permissions';
 
 export interface NavItem {
   href: string;
@@ -185,6 +186,18 @@ export const NAV_ITEMS: NavItem[] = [
       </svg>
     ),
   },
+  // المالك — الإعدادات والصلاحيات
+  {
+    href: '/settings',
+    label: 'الإعدادات',
+    roles: ['owner'],
+    icon: (
+      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="3" />
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6h.09A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+      </svg>
+    ),
+  },
 ];
 
 export const ROLE_LABELS: Record<Role, string> = {
@@ -196,13 +209,17 @@ export const ROLE_LABELS: Record<Role, string> = {
 interface AppShellProps {
   role: Role;
   fullName?: string | null;
+  permissions: PermissionMap;
+  features: FeatureFlags;
   children: React.ReactNode;
 }
 
-export function AppShell({ role, fullName, children }: AppShellProps) {
+export function AppShell({ role, fullName, permissions, features, children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const items = NAV_ITEMS.filter((item) => item.roles.includes(role));
+  const items = NAV_ITEMS.filter(
+    (item) => item.roles.includes(role) && canOpenPath(item.href, role, permissions, features)
+  );
 
   // شريط الموبايل السفلي: نُمرّر التبويب النشط إلى منتصف الشريط بعد كل تنقل
   const barRef = useRef<HTMLDivElement | null>(null);
@@ -329,9 +346,11 @@ export function AppShell({ role, fullName, children }: AppShellProps) {
       </nav>
 
       {/* إجراءات سريعة (طلب / فاتورة / منتج) */}
-      <div className="no-print">
-        <QuickActions role={role} />
-      </div>
+      {features.quick_actions && (
+        <div className="no-print">
+          <QuickActions role={role} permissions={permissions} />
+        </div>
+      )}
     </div>
   );
 }

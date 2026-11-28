@@ -1,6 +1,8 @@
 import { redirect } from 'next/navigation';
 import type { Profile, Role } from './types';
 import { supabaseServer } from './supabase/server';
+import { can, type PermKey } from './permissions';
+import { getSettings } from './settings';
 
 /** جلسة المستخدم الحالية من cookies (السيرفر) */
 export async function getSession() {
@@ -54,3 +56,17 @@ export const OWNER_ONLY: Role[] = ['owner'];
 export const OWNER_SELLER: Role[] = ['owner', 'seller'];
 export const OWNER_STOREKEEPER: Role[] = ['owner', 'storekeeper'];
 export const ALL_ROLES: Role[] = ['owner', 'seller', 'storekeeper'];
+
+/**
+ * يتحقق من صلاحية محددة (من إعدادات المالك) قبل فتح الصفحة.
+ * المالك يملك كل الصلاحيات دائماً.
+ */
+export async function requirePermission(key: PermKey): Promise<Profile> {
+  const profile = await requireRole(ALL_ROLES);
+  if (profile.role === 'owner') return profile;
+  const settings = await getSettings();
+  if (!can(profile.role, key, settings.permissions)) {
+    redirect('/forbidden');
+  }
+  return profile;
+}

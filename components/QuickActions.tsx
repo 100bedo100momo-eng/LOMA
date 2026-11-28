@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { Role } from '@/lib/types';
+import { canOpenPath, DEFAULT_FEATURES, type PermissionMap } from '@/lib/permissions';
 
 interface Action {
   href: string;
@@ -19,9 +20,14 @@ const ACTIONS: Action[] = [
 ];
 
 /** زر عائم سريع: طلب جديد / فاتورة جديدة / منتج جديد */
-export function QuickActions({ role }: { role: Role }) {
+export function QuickActions({ role, permissions }: { role: Role; permissions?: PermissionMap }) {
   const [open, setOpen] = useState(false);
-  const actions = ACTIONS.filter((action) => action.roles.includes(role));
+  const perms = permissions;
+  const actions = ACTIONS.filter(
+    (action) =>
+      action.roles.includes(role) &&
+      (!perms || canOpenPath(action.href, role, perms, DEFAULT_FEATURES))
+  );
 
   useEffect(() => {
     if (!open) return;

@@ -263,3 +263,9 @@ export const changePasswordSchema = z.object({
 export const voidInvoiceSchema = z.object({
   id: z.string().uuid('معرّف الفاتورة غير صحيح'),
 });
+
+/** إعدادات المالك: صلاحيات الأدوار + خصائص النظام */
+export const settingsSchema = z.object({
+  permissions: z.record(z.string(), z.record(z.string(), z.boolean())).optional().default({}),
+  features: z.record(z.string(), z.boolean()).optional().default({}),
+});

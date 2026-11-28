@@ -52,7 +52,7 @@ jobs:
             curl -sS -H "Cookie: $COOKIE" "$SITE/invoices/new" | grep -o 'فاتورة استخراج (بيع)\|فاتورة تحصيل (سداد)\|اختر منتجاً' | sort -u | head -5
             echo "-- mobile bar markup on /dashboard --"
             curl -sS -H "Cookie: $COOKIE" "$SITE/dashboard" | grep -o 'no-scrollbar\|snap-mandatory\|overscroll-x-contain' | sort -u | head -5
-            for p in / /dashboard /cashier /products /inventory /purchases /suppliers /deliveries /shifts /reports /invoices /invoices/new /orders /notifications /password /customers /expenses /users /audit; do
+            for p in / /dashboard /cashier /products /inventory /purchases /suppliers /deliveries /shifts /reports /invoices /invoices/new /orders /notifications /password /customers /expenses /users /audit /settings; do
               printf '%-12s ' "$p"
               curl -sS -o /tmp/p.html -w 'status=%{http_code} ' -H "Cookie: $COOKIE" "$SITE$p" || echo ERR
               if grep -q 'Application error' /tmp/p.html; then echo -n 'APP_ERROR '; fi
@@ -176,6 +176,85 @@ jobs:
           }
           JS
           node /tmp/void.mjs
+
+      - name: settings + presence checks
+        env:
+          ANON: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd2ZW9sdmZkenhhc2ZzanF4dXViIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NDUwMDEsImV4cCI6MjExMTQyMTAwMX0.TsJ6zdjOIEwsiNQkhC8d7l2IV1B-alpxBAtdfjfXuSQ
+          SUPA: https://gveolvfdzxasfsjqxuub.supabase.co
+          SITE: https://loma-flax.vercel.app
+        run: |
+          exec >> smoke.log 2>&1
+          cat > /tmp/settings.mjs <<'JS'
+          const ANON = process.env.ANON, SUPA = process.env.SUPA, SITE = process.env.SITE;
+          const REF = 'gveolvfdzxasfsjqxuub';
+          async function login(email) {
+            const r = await fetch(`${SUPA}/auth/v1/token?grant_type=password`, {
+              method: 'POST', headers: { apikey: ANON, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email, password: '1234' }),
+            });
+            const s = await r.json();
+            const session = {
+              access_token: s.access_token, token_type: s.token_type, expires_in: s.expires_in,
+              expires_at: s.expires_at, refresh_token: s.refresh_token, user: s.user,
+            };
+            return {
+              token: s.access_token,
+              uid: s.user && s.user.id,
+              cookie: `sb-${REF}-auth-token=base64-` + Buffer.from(JSON.stringify(session)).toString('base64url'),
+            };
+          }
+          const rh = (tok) => ({ apikey: ANON, Authorization: `Bearer ${tok}` });
+          const owner = await login('owner@loma.local');
+          const seller = await login('seller@loma.local');
+          const keeper = await login('storekeeper@loma.local');
+
+          console.log('== الإعدادات والصلاحيات والحضور ==');
+
+          const page = async (who, path) =>
+            fetch(`${SITE}${path}`, { headers: { cookie: who.cookie }, redirect: 'manual' });
+
+          const settingsPage = await page(owner, '/settings');
+          const settingsHtml = await settingsPage.text();
+          console.log('/settings (owner) HTTP', settingsPage.status,
+            '| حضور:', settingsHtml.includes('الحضور والنشاط'),
+            '| صلاحيات:', settingsHtml.includes('الصلاحيات'),
+            '| حفظ:', settingsHtml.includes('حفظ الإعدادات'),
+            '| app-error:', settingsHtml.includes('Application error'));
+
+          const sellerSettings = await page(seller, '/settings');
+          const sellerReports = await page(seller, '/reports');
+          const sellerCashier = await page(seller, '/cashier');
+          const keeperInventory = await page(keeper, '/inventory');
+          const keeperCashier = await page(keeper, '/cashier');
+          console.log('seller /settings', sellerSettings.status, '| seller /reports', sellerReports.status,
+            '| seller /cashier', sellerCashier.status);
+          console.log('keeper /inventory', keeperInventory.status, '| keeper /cashier', keeperCashier.status);
+          console.log('(307 = محجوب بالصلاحيات، 200 = مسموح)');
+
+          // نبضة الحضور
+          const touch = await fetch(`${SUPA}/rest/v1/rpc/rpc_touch_presence`, {
+            method: 'POST',
+            headers: { ...rh(seller.token), 'Content-Type': 'application/json' },
+            body: JSON.stringify({ p_path: '/cashier' }),
+          });
+          console.log('seller touch_presence HTTP', touch.status);
+          const own = await (await fetch(`${SUPA}/rest/v1/profiles?select=last_seen_at,last_seen_path&id=eq.${seller.uid}`, { headers: rh(seller.token) })).json();
+          const seen = Array.isArray(own) && own[0] ? own[0] : null;
+          const fresh = seen && seen.last_seen_at && Date.now() - new Date(seen.last_seen_at).getTime() < 120000;
+          console.log('seller last_seen fresh:', !!fresh, '| path:', seen && seen.last_seen_path);
+
+          // إعدادات قابلة للقراءة للجميع، والكتابة للمالك فقط
+          const settingsRead = await fetch(`${SUPA}/rest/v1/app_settings?select=key`, { headers: rh(seller.token) });
+          console.log('seller read app_settings HTTP', settingsRead.status);
+          const sellerWrite = await fetch(`${SUPA}/rest/v1/rpc/rpc_save_settings`, {
+            method: 'POST',
+            headers: { ...rh(seller.token), 'Content-Type': 'application/json' },
+            body: JSON.stringify({ p_permissions: {}, p_features: null, p_actor_id: seller.uid }),
+          });
+          const sellerWriteText = await sellerWrite.text();
+          console.log('seller save_settings HTTP', sellerWrite.status, '| denied:', /غير مصرّح|42501/.test(sellerWriteText));
+          JS
+          node /tmp/settings.mjs
 
       - name: publish log
         run: |

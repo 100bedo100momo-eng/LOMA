@@ -1,9 +1,9 @@
-import { requireRole } from '@/lib/auth';
+import { requirePermission } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
 import { formatDate, formatMoney } from '@/lib/format';
 
 export default async function ShiftsPage() {
-  await requireRole(['owner']);
+  await requirePermission('shifts');
 
   const [res, sellersRes] = await Promise.all([
     supabaseServer
