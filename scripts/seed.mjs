@@ -25,9 +25,9 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
 const DEMO_PASSWORD = '1234';
 
 const USERS = [
-  { email: 'owner@loma.local',   role: 'owner',       fullName: 'المالك / المدير', phone: '01000000001' },
-  { email: 'seller@loma.local',  role: 'seller',      fullName: 'البائع / الكاشير', phone: '01000000002' },
-  { email: 'storekeeper@loma.local', role: 'storekeeper', fullName: 'أمين المخزن', phone: '01000000003' },
+  { loginNo: '1001', email: 'owner@loma.local',       role: 'owner',       fullName: 'المالك / المدير', phone: '01000000001' },
+  { loginNo: '1002', email: 'seller@loma.local',      role: 'seller',      fullName: 'البائع / الكاشير', phone: '01000000002' },
+  { loginNo: '1003', email: 'storekeeper@loma.local', role: 'storekeeper', fullName: 'أمين المخزن', phone: '01000000003' },
 ];
 
 async function ensureUser(user) {
@@ -58,12 +58,13 @@ async function ensureUser(user) {
   // إنشاء/تحديث ملف الدور
   const { error: profileError } = await supabase
     .from('profiles')
-    .upsert(
+      .upsert(
       {
         id: userId,
         role: user.role,
         full_name: user.fullName,
         phone: user.phone,
+        login_no: user.loginNo,
         active: true,
       },
       { onConflict: 'id' }
@@ -84,5 +85,5 @@ for (const user of USERS) {
 console.log('=== اكتمل seed ===');
 console.log('حسابات تجريبية (كلمة المرور: ' + DEMO_PASSWORD + '):');
 for (const u of USERS) {
-  console.log(`  - ${u.email}  (${u.role})`);
+  console.log(`  - ${u.loginNo}  (${u.role})`);
 }

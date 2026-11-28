@@ -7,6 +7,7 @@ export interface Profile {
   role: Role;
   full_name: string | null;
   phone: string | null;
+  login_no: string | null;
   active: boolean;
 }
 

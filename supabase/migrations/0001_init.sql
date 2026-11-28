@@ -256,10 +256,14 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   role          text NOT NULL DEFAULT 'seller' CHECK (role IN ('owner','seller','storekeeper')),
   full_name     text,
   phone         text,
+  login_no      text,
   active        boolean NOT NULL DEFAULT true,
   created_at    timestamptz NOT NULL DEFAULT now(),
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
+
+-- رقم الدخول (بدل البريد) — يُستخدم للدخول إلى النظام
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS login_no text;
 
 -- ---------------------------------------------------------------------------
 -- 15. سجل التدقيق (audit_logs)
@@ -1461,6 +1465,26 @@ BEGIN
   WHERE supplier_id = p_supplier_id AND deleted_at IS NULL;
 
   RETURN QUERY SELECT v_total, v_paid, loma_round_money(GREATEST(v_total - v_paid, 0)), v_count;
+END;
+$$;
+
+-- ----------------------------------------------------------------------
+-- RPC 15: تحويل رقم الدخول إلى البريد الداخلي (للدخول بالعدد)
+-- ----------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.rpc_login_resolve(p_login_no text)
+RETURNS TABLE (email text)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_temp
+AS $$
+DECLARE
+  v_email text;
+BEGIN
+  SELECT u.email INTO v_email
+  FROM public.profiles p
+  JOIN auth.users u ON u.id = p.id
+  WHERE p.login_no = p_login_no AND p.active = true;
+  RETURN QUERY SELECT v_email;
 END;
 $$;
 

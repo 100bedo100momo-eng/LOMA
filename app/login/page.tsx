@@ -7,7 +7,7 @@ import { supabase } from '@/lib/supabase/client';
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [email, setEmail] = useState('');
+  const [loginNo, setLoginNo] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -21,11 +21,28 @@ function LoginForm() {
     e.preventDefault();
     setError('');
     setLoading(true);
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    // تحويل رقم الدخول إلى البريد الداخلي (لا يظهر للستخدم) ثم الدخول به
+    const { data, error: resolveError } = await supabase.rpc('rpc_login_resolve', {
+      p_login_no: loginNo,
+    });
+    if (resolveError) {
+      setLoading(false);
+      setError('حدث خطأ — حاول مرة أخرى');
+      return;
+    }
+    const email = data && data.length > 0 ? data[0].email : null;
+    if (!email) {
+      setLoading(false);
+      setError('رقم الدخول غير موجود');
+      return;
+    }
+    const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
     setLoading(false);
-    if (error) {
+    if (signInError) {
       setError(
-        error.message === 'Invalid login credentials' ? 'بريد أو كلمة مرور غير صحيحة' : error.message
+        signInError.message === 'Invalid login credentials'
+          ? 'رقم الدخول أو كلمة المرور غير صحيحة'
+          : signInError.message
       );
       return;
     }
@@ -48,18 +65,19 @@ function LoginForm() {
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <div>
-            <label className="label" htmlFor="email">
-              البريد الإلكتروني
+            <label className="label" htmlFor="loginNo">
+              رقم الدخول
             </label>
             <input
-              id="email"
-              type="email"
+              id="loginNo"
+              type="text"
+              inputMode="numeric"
               required
-              autoComplete="email"
+              autoComplete="username"
               className="input"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@example.com"
+              value={loginNo}
+              onChange={(e) => setLoginNo(e.target.value)}
+              placeholder="1001"
             />
           </div>
           <div>
@@ -91,7 +109,9 @@ function LoginForm() {
         </form>
 
         <p className="mt-5 text-center text-xs text-olive-500 dark:text-olive-400">
-          حسابات تجريبية: owner@loma.local · seller@loma.local · storekeeper@loma.local
+          حسابات تجريبية: <span className="font-semibold">1001</span> مالك ·{" "}
+          <span className="font-semibold">1002</span> بائع ·{" "}
+          <span className="font-semibold">1003</span> أمين مخزن
           <br />
           كلمة المرور: <span className="font-bold text-olive-700 dark:text-olive-300">1234</span>
         </p>

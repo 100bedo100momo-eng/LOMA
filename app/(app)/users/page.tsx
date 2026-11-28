@@ -14,12 +14,12 @@ const ROLE_LABEL: Record<Role, string> = {
 };
 
 export default function UsersPage() {
-  const [users, setUsers] = useState<{ id: string; email: string; full_name: string; role: Role; active: boolean }[]>([]);
+  const [users, setUsers] = useState<{ id: string; login_no: string; full_name: string; role: Role; active: boolean }[]>([]);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
   const [addOpen, setAddOpen] = useState(false);
-  const [newEmail, setNewEmail] = useState('');
+  const [newLoginNo, setNewLoginNo] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newName, setNewName] = useState('');
   const [newRole, setNewRole] = useState<Role>('seller');
@@ -27,23 +27,16 @@ export default function UsersPage() {
   const load = useCallback(async () => {
     const { data: profiles, error } = await supabase
       .from('profiles')
-      .select('id, full_name, role, active');
+      .select('id, full_name, role, active, login_no')
+      .order('login_no', { ascending: true });
     if (error) {
       setError(error.message);
       return;
     }
-    // جلب البريد لكل مستخدم من auth.users (عبر RPC مساعد إن لزم، لكننا نستخدم join بسيط)
-    const emails: Record<string, string> = {};
-    await Promise.all(
-      (profiles ?? []).map(async (p) => {
-        const { data } = await supabase.from('auth.users').select('email').eq('id', p.id).single();
-        if (data) emails[p.id] = data.email || '';
-      })
-    );
     setUsers(
       (profiles ?? []).map((p) => ({
         id: p.id,
-        email: emails[p.id] || '',
+        login_no: p.login_no || '',
         full_name: p.full_name || '',
         role: p.role as Role,
         active: p.active,
@@ -58,9 +51,14 @@ export default function UsersPage() {
   const addUser = async () => {
     setError('');
     try {
-      await createUserAction({ email: newEmail, password: newPassword, full_name: newName, role: newRole });
+      await createUserAction({
+        login_no: newLoginNo,
+        password: newPassword,
+        full_name: newName,
+        role: newRole,
+      });
       setSuccess('تم إنشاء حساب المستخدم');
-      setNewEmail('');
+      setNewLoginNo('');
       setNewPassword('');
       setNewName('');
       setNewRole('seller');
@@ -106,7 +104,7 @@ export default function UsersPage() {
               <thead>
                 <tr className="border-b border-olive-200 text-olive-500 dark:border-olive-800">
                   <th className="py-2 pr-3 text-right font-semibold">الاسم</th>
-                  <th className="py-2 pr-3 text-right font-semibold">البريد</th>
+                  <th className="py-2 pr-3 text-right font-semibold">رقم الدخول</th>
                   <th className="py-2 pr-3 text-right font-semibold">الدور</th>
                   <th className="py-2 text-right font-semibold">تغيير الدور</th>
                 </tr>
@@ -114,8 +112,8 @@ export default function UsersPage() {
               <tbody>
                 {users.map((u) => (
                   <tr key={u.id} className="border-b border-olive-100 dark:border-olive-900/50">
-                    <td className="py-2 pr-3 font-semibold">{u.full_name || u.email}</td>
-                    <td className="py-2 pr-3 text-olive-600 dark:text-olive-300">{u.email}</td>
+                    <td className="py-2 pr-3 font-semibold">{u.full_name || u.login_no}</td>
+                    <td className="py-2 pr-3 text-olive-600 dark:text-olive-300">{u.login_no}</td>
                     <td className="py-2 pr-3">
                       <span className={`badge ${u.role === 'owner' ? 'badge-red' : 'badge-green'}`}>
                         {ROLE_LABEL[u.role]}
@@ -147,8 +145,15 @@ export default function UsersPage() {
             <h2 className="mb-4 text-lg font-bold text-olive-800 dark:text-olive-50">مستخدم جديد</h2>
             <div className="flex flex-col gap-3">
               <div>
-                <label className="label">البريد</label>
-                <input className="input" type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} />
+                <label className="label">رقم الدخول</label>
+                <input
+                  className="input"
+                  type="text"
+                  inputMode="numeric"
+                  value={newLoginNo}
+                  onChange={(e) => setNewLoginNo(e.target.value)}
+                  placeholder="1004"
+                />
               </div>
               <div>
                 <label className="label">كلمة المرور</label>

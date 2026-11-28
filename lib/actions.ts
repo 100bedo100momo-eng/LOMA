@@ -324,13 +324,24 @@ export async function closeShiftAction(input: unknown) {
 // إدارة المستخدمين (المالك فقط)
 // ===========================================================================
 
-/** إنشاء مستخدم وتعيين دوره (المالك) */
+/** إنشاء مستخدم وتعيين دوره (المالك) — الدخول برقم فقط، والبريد يُولَّد تلقائياً */
 export async function createUserAction(input: unknown) {
   const parsed = createUserSchema.parse(input);
   const { userId, name } = await checkRole(['owner']);
 
+  // منع تكرار رقم الدخول
+  const { data: existing } = await supabaseAdmin
+    .from('profiles')
+    .select('id')
+    .eq('login_no', parsed.login_no)
+    .maybeSingle();
+  if (existing) throw new ActionError('رقم الدخول مستخدم بالفعل');
+
+  // بريد داخلي يُولَّد من رقم الدخول (لا يظهر في واجهة الدخول)
+  const email = `user${parsed.login_no}@loma.local`;
+
   const { data, error } = await supabaseAdmin.auth.admin.createUser({
-    email: parsed.email,
+    email,
     password: parsed.password,
     email_confirm: true,
     user_metadata: { full_name: parsed.full_name ?? '' },
@@ -343,12 +354,13 @@ export async function createUserAction(input: unknown) {
     role: parsed.role,
     full_name: parsed.full_name ?? null,
     phone: parsed.phone ?? null,
+    login_no: parsed.login_no,
     active: true,
   });
   if (profileError) throw new ActionError(profileError.message || 'فشل إنشاء ملف المستخدم');
 
   await audit(userId, name, 'user_create', 'profiles', newUserId, {
-    email: parsed.email,
+    login_no: parsed.login_no,
     role: parsed.role,
   });
   revalidatePath('/users');

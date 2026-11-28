@@ -110,20 +110,33 @@ async function softDeleteProduct(productId) {
   await admin.from('products').update({ deleted_at: new Date().toISOString() }).eq('id', productId);
 }
 
-async function signIn(email) {
-  const { data, error } = await anon.auth.signInWithPassword({ email, password: PASSWORD });
-  if (error) throw new Error(`فشل تسجيل الدخول ${email}: ${error.message}`);
-  return data.session.user;
+async function signIn(loginNo) {
+  // تحويل رقم الدخول إلى البريد الداخلي ثم الدخول به
+  const { data, error: resolveError } = await anon.rpc('rpc_login_resolve', { p_login_no: loginNo });
+  if (resolveError) throw new Error(`فشل تحويل رقم الدخول ${loginNo}: ${resolveError.message}`);
+  const email = data && data.length > 0 ? data[0].email : null;
+  if (!email) throw new Error(`رقم الدخول غير موجود: ${loginNo}`);
+  const { data: sessionData, error } = await anon.auth.signInWithPassword({ email, password: PASSWORD });
+  if (error) throw new Error(`فشل تسجيل الدخول ${loginNo}: ${error.message}`);
+  return sessionData.session.user;
+}
+
+/** تسجيل دخول يعود بكامل الـ response (للوصول إلى session.access_token) */
+async function signInSession(loginNo) {
+  const { data } = await anon.rpc('rpc_login_resolve', { p_login_no: loginNo });
+  const email = data && data.length > 0 ? data[0].email : null;
+  if (!email) throw new Error(`رقم الدخول غير موجود: ${loginNo}`);
+  return anon.auth.signInWithPassword({ email, password: PASSWORD });
 }
 
 // ===========================================================================
 async function main() {
   console.log('\n=== اختبارات القبول — لوما (Loma) ===\n');
 
-  // تسجيل دخول المستخدمين (للأدوار)
-  const owner = await signIn('owner@loma.local');
-  const seller = await signIn('seller@loma.local');
-  const storekeeper = await signIn('storekeeper@loma.local');
+  // تسجيل دخول المستخدمين (للأدوار) — بال رقم الدخول
+  const owner = await signIn('1001');
+  const seller = await signIn('1002');
+  const storekeeper = await signIn('1003');
   console.log(`معلومات المستخدمين: المالك ${owner.id} · البائع ${seller.id} · أمين المخزن ${storekeeper.id}\n`);
 
   // ---------------------------------------------------------------- 1
@@ -220,7 +233,7 @@ async function main() {
   // ---------------------------------------------------------------- 4
   {
     // البائع محجوب من أدوات المالك (المشتريات) ومن RPC حالة المخزون (أمين المخزن/مالك)
-    const sellerSession = await anon.auth.signInWithPassword({ email: 'seller@loma.local', password: PASSWORD });
+    const sellerSession = await signInSession('1002');
     const sc = createClient(SUPABASE_URL, ANON_KEY, {
       auth: { persistSession: false, autoRefreshToken: false },
       global: { headers: { Authorization: `Bearer ${sellerSession.data.session.access_token}` } },
@@ -244,7 +257,7 @@ async function main() {
 
   // ---------------------------------------------------------------- 5
   {
-    const skSession = await anon.auth.signInWithPassword({ email: 'storekeeper@loma.local', password: PASSWORD });
+    const skSession = await signInSession('1003');
     const sc = createClient(SUPABASE_URL, ANON_KEY, {
       auth: { persistSession: false, autoRefreshToken: false },
       global: { headers: { Authorization: `Bearer ${skSession.data.session.access_token}` } },
@@ -391,7 +404,7 @@ async function main() {
       p_note: null,
     });
     // البائع يحاول حذف الفاتورة مباشرة عبر RLS (بدون RPC)
-    const sellerSession = await anon.auth.signInWithPassword({ email: 'seller@loma.local', password: PASSWORD });
+    const sellerSession = await signInSession('1002');
     const sc = createClient(SUPABASE_URL, ANON_KEY, {
       auth: { persistSession: false, autoRefreshToken: false },
       global: { headers: { Authorization: `Bearer ${sellerSession.data.session.access_token}` } },
