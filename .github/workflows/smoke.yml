@@ -160,8 +160,8 @@ jobs:
             const after = await (await fetch(`${SUPA}/rest/v1/sales?select=deleted_at&id=eq.${invoice.id}`, { headers: rh(owner.token) })).json();
             console.log('invoice intact after seller attempt:', Array.isArray(after) && after[0] && after[0].deleted_at === null);
 
-            const sellerPage = await fetch(`${SITE}/invoices`, { headers: { cookie: seller.cookie } });
-            console.log('seller /invoices HTTP', sellerPage.status, '(307 = محجوب عن البائع)');
+            const sellerPage = await fetch(`${SITE}/invoices`, { headers: { cookie: seller.cookie }, redirect: 'manual' });
+            console.log('seller /invoices HTTP', sellerPage.status, '(307/308 = محجوب عن البائع)');
           }
           JS
           node /tmp/void.mjs

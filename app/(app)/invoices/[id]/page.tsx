@@ -49,7 +49,7 @@ export default async function InvoiceDetailPage({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="no-print flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-2xl font-extrabold text-olive-800 dark:text-olive-50">{label}</h1>
           <p className="text-sm text-olive-500 dark:text-olive-400">

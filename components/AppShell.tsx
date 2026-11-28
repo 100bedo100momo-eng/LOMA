@@ -233,7 +233,7 @@ export function AppShell({ role, fullName, children }: AppShellProps) {
   return (
     <div className="flex min-h-screen flex-col">
       {/* الشريط العلوي */}
-      <header className="sticky top-0 z-40 border-b border-olive-200/60 bg-white/90 backdrop-blur dark:border-olive-900/60 dark:bg-olive-950/80">
+      <header className="no-print sticky top-0 z-40 border-b border-olive-200/60 bg-white/90 backdrop-blur dark:border-olive-900/60 dark:bg-olive-950/80">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3">
           <Link href={homeHref} className="flex items-center gap-2.5">
             <img src="/logo.jpg" alt="لوما" className="h-9 w-9 rounded-xl shadow-sm" />
@@ -273,9 +273,9 @@ export function AppShell({ role, fullName, children }: AppShellProps) {
         </div>
       </header>
 
-      <div className="mx-auto flex w-full max-w-7xl flex-1 gap-5 px-4 py-5 pb-24 lg:pb-5">
+      <div className="app-page mx-auto flex w-full max-w-7xl flex-1 gap-5 px-4 py-5 pb-24 lg:pb-5">
         {/* الشريط الجانبي (desktop) */}
-        <nav className="sticky top-[76px] hidden h-fit w-56 shrink-0 flex-col gap-1 lg:flex">
+        <nav className="no-print sticky top-[76px] hidden h-fit w-56 shrink-0 flex-col gap-1 lg:flex">
           {items.map((item) => {
             const active = pathname.startsWith(item.href);
             return (
@@ -300,7 +300,7 @@ export function AppShell({ role, fullName, children }: AppShellProps) {
       </div>
 
       {/* الشريط السفلي للموبايل — قابل للسحب أفقيًا */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-olive-200/60 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur dark:border-olive-900/60 dark:bg-olive-950/90 lg:hidden">
+      <nav className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-olive-200/60 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur dark:border-olive-900/60 dark:bg-olive-950/90 lg:hidden">
         <div
           ref={barRef}
           className="no-scrollbar flex snap-x snap-mandatory items-stretch gap-1 overflow-x-auto overscroll-x-contain px-2"
@@ -329,7 +329,9 @@ export function AppShell({ role, fullName, children }: AppShellProps) {
       </nav>
 
       {/* إجراءات سريعة (طلب / فاتورة / منتج) */}
-      <QuickActions role={role} />
+      <div className="no-print">
+        <QuickActions role={role} />
+      </div>
     </div>
   );
 }
