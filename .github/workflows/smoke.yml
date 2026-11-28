@@ -60,6 +60,42 @@ jobs:
               echo
             done
           done
+      - name: rest rls checks
+        env:
+          ANON: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd2ZW9sdmZkenhhc2ZzanF4dXViIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NDUwMDEsImV4cCI6MjExMTQyMTAwMX0.TsJ6zdjOIEwsiNQkhC8d7l2IV1B-alpxBAtdfjfXuSQ
+          SUPA: https://gveolvfdzxasfsjqxuub.supabase.co
+        run: |
+          exec >> smoke.log 2>&1
+          cat > /tmp/rest.mjs <<'JS'
+          const ANON = process.env.ANON, SUPA = process.env.SUPA;
+          async function token(email) {
+            const r = await fetch(`${SUPA}/auth/v1/token?grant_type=password`, {
+              method: 'POST', headers: { apikey: ANON, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email, password: '1234' }),
+            });
+            const j = await r.json();
+            return j.access_token;
+          }
+          const cache = {};
+          const checks = [
+            ['owner@loma.local', 'orders?select=id,order_no,order_items(product_name)'],
+            ['owner@loma.local', 'collections?select=id,collection_no'],
+            ['owner@loma.local', 'notifications?select=id,kind&limit=2'],
+            ['seller@loma.local', 'orders?select=id'],
+            ['seller@loma.local', 'notifications?select=id'],
+            ['storekeeper@loma.local', 'orders?select=id'],
+          ];
+          console.log('== REST/RLS checks (new tables) ==');
+          for (const [email, path] of checks) {
+            cache[email] = cache[email] || (await token(email));
+            const r = await fetch(`${SUPA}/rest/v1/${path}`, {
+              headers: { apikey: ANON, Authorization: `Bearer ${cache[email]}` },
+            });
+            console.log(email.padEnd(26), path.slice(0, 44).padEnd(46), 'HTTP', r.status, (await r.text()).slice(0, 90));
+          }
+          JS
+          node /tmp/rest.mjs
+
       - name: publish log
         run: |
           git config user.name smoke-bot
