@@ -584,7 +584,9 @@ body {
 /* ===== شريط الأذكار المتحرك =====
    الصفحة RTL، فالمحتوى يبدأ من اليمين ويمتد لليسار؛ لذلك نُزيح المسار
    إلى اليمين (+50%) فيدخل النص من اليسار ويسير مع اتجاه القراءة.
-   القائمة مكرّرة مرتين، فإزاحة 50% تعيد نفس المشهد بلا قطع. */
+   القائمة مكرّرة مرتين، فإزاحة 50% تعيد نفس المشهد بلا قطع.
+   السرعة: 260 ثانية لدورة كاملة = حركة هادئة جدًا (≈ 6 بكسل/ثانية)،
+   وتُضبط من المتغيّر --athkar-duration في مكان واحد. */
 @keyframes athkar-scroll {
   from {
     transform: translateX(0);
@@ -595,8 +597,13 @@ body {
 }
 
 .athkar-track {
-  animation: athkar-scroll 95s linear infinite;
+  animation: athkar-scroll var(--athkar-duration, 260s) linear infinite;
+  animation-timing-function: linear;
   will-change: transform;
+}
+
+:root {
+  --athkar-duration: 260s;
 }
 
 .athkar-marquee:hover .athkar-track,
