@@ -291,8 +291,6 @@ export default function CashierPage() {
     );
   }, [paidAmount, payments]);
 
-  const change = roundMoney(Math.max(totalPaidInput - total, 0));
-
   // ===== إصدار الفاتورة + الطباعة =====
   const issueOrder = async () => {
     setError('');
@@ -626,8 +624,12 @@ export default function CashierPage() {
                   </span>
                 </div>
                 <div className="mt-1 flex items-center justify-between text-xs text-olive-300">
-                  <span>الوزن المحسوب</span>
-                  <span>{formatWeight(computed.quantity)}</span>
+                  <span>{picked.unit === 'piece' ? 'العدد المحسوب' : 'الوزن المحسوب'}</span>
+                  <span>
+                    {picked.unit === 'piece'
+                      ? `${computed.quantity} قطعة`
+                      : formatWeight(computed.quantity)}
+                  </span>
                 </div>
                 <div className="mt-1 flex items-center justify-between text-base font-extrabold">
                   <span>الإجمالي</span>
