@@ -101,6 +101,14 @@ jobs:
             });
             console.log(email.padEnd(26), path.slice(0, 44).padEnd(46), 'HTTP', r.status, (await r.text()).slice(0, 90));
           }
+          console.log('== الحسابات المخفية (hidden) ==');
+          for (const email of ['owner@loma.local', 'seller@loma.local']) {
+            const r = await fetch(`${SUPA}/rest/v1/profiles?select=id,login_no,hidden&hidden=is.true`, {
+              headers: { apikey: ANON, Authorization: `Bearer ${cache[email]}` },
+            });
+            const j = await r.json();
+            console.log(email.padEnd(26), 'hidden rows visible:', Array.isArray(j) ? j.length : JSON.stringify(j).slice(0, 80));
+          }
           JS
           node /tmp/rest.mjs
 
