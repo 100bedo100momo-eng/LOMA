@@ -1,0 +1,44 @@
+name: pagecheck
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: cashier + cursor markers
+        env:
+          ANON: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd2ZW9sdmZkenhhc2ZzanF4dXViIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NDUwMDEsImV4cCI6MjExMTQyMTAwMX0.TsJ6zdjOIEwsiNQkhC8d7l2IV1B-alpxBAtdfjfXuSQ
+          SUPA: https://gveolvfdzxasfsjqxuub.supabase.co
+          SITE: https://loma-flax.vercel.app
+        run: |
+          cat > /tmp/mkcookie.mjs <<'JS'
+          const ANON = process.env.ANON, SUPA = process.env.SUPA;
+          const r = await fetch(`${SUPA}/auth/v1/token?grant_type=password`, {
+            method: 'POST',
+            headers: { apikey: ANON, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: process.env.LOGIN_EMAIL, password: process.env.LOGIN_PASS }),
+          });
+          const s = await r.json();
+          if (!s.access_token) { console.log('AUTH_FAIL'); process.exit(0); }
+          const session = { access_token: s.access_token, token_type: s.token_type, expires_in: s.expires_in, expires_at: s.expires_at, refresh_token: s.refresh_token, user: s.user };
+          console.log('sb-gveolvfdzxasfsjqxuub-auth-token=' + 'base64-' + Buffer.from(JSON.stringify(session)).toString('base64url'));
+          JS
+          LOGIN_EMAIL=owner@loma.local LOGIN_PASS=1234 node /tmp/mkcookie.mjs > /tmp/c.txt
+          echo "cookie: $(head -c 40 /tmp/c.txt)"
+          COOKIE=$(head -1 /tmp/c.txt)
+          curl -sS -H "Cookie: $COOKIE" "$SITE/cashier" > /tmp/cashier.html
+          echo "size: $(wc -c < /tmp/cashier.html)"
+          for m in "إنهاء الطلب" "متابعة" "طريقة الإدخال" "كل المنتجات" "water-cursor" "اختار المنتج" "بالسعر" "الإجمالي"; do
+            printf '%-20s %s\n' "$m" "$(grep -c "$m" /tmp/cashier.html)"
+          done
+          echo "-- snippets --"
+          grep -o 'اختار المنتج[^<]\{0,80\}' /tmp/cashier.html | head -2
+          grep -o 'متابعة[^<]\{0,60\}' /tmp/cashier.html | head -2
+          curl -sS -H "Cookie: $COOKIE" "$SITE/products" > /tmp/prod.html
+          echo "products size: $(wc -c < /tmp/prod.html)"
+          for m in "منتج جديد" "water-cursor" "أرشفة"; do
+            printf 'prod %-16s %s\n' "$m" "$(grep -c "$m" /tmp/prod.html)"
+          done
