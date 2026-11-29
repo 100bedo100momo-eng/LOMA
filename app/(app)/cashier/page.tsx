@@ -479,7 +479,7 @@ export default function CashierPage() {
           {step === 'pick' && (
             <>
               {/* شريط البحث — يفضل ظاهر أثناء تمرير الأصناف */}
-              <div className="sticky top-[60px] z-10 -mx-1 flex items-center gap-2 bg-[color:var(--background)]/95 px-1 py-1 backdrop-blur lg:top-2">
+              <div className="sticky top-[60px] z-10 -mx-1 flex items-center gap-2 rounded-xl bg-white/95 px-1 py-1 backdrop-blur dark:bg-olive-950/90 lg:top-2">
                 <input
                   className="input"
                   placeholder="بحث بالاسم أو الباركود…"
