@@ -54,6 +54,8 @@ export default function UsersPage() {
     const { data: profiles, error } = await supabase
       .from('profiles')
       .select('id, full_name, role, active, login_no')
+      // الحساب المخفي (المبرمج) لا يظهر لأي مستخدم — والسياسة في قاعدة البيانات تفرضه أيضاً
+      .eq('hidden', false)
       .order('login_no', { ascending: true });
     if (error) {
       setError(error.message);

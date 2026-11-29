@@ -24,6 +24,7 @@ export default async function DashboardPage() {
       .from('profiles')
       .select('id, full_name, role')
       .eq('role', 'seller')
+      .eq('hidden', false)
       .eq('active', true),
     supabaseServer.rpc('rpc_reorder_suggestions'),
   ]);

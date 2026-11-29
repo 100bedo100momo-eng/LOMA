@@ -49,6 +49,7 @@ export default async function SettingsPage() {
     supabaseServer
       .from('profiles')
       .select('id, full_name, role, login_no, active, last_seen_at, last_seen_path')
+      .eq('hidden', false)
       .order('role'),
     supabaseServer
       .from('audit_logs')
