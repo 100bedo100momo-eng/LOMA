@@ -454,3 +454,129 @@ body {
     gap: 0 !important;
   }
 }
+
+/* ===== مؤشر ماوس الماء (قطرة تتبع المؤشر + نقطة كل ٣٠ ثانية) ===== */
+.water-cursor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  filter: drop-shadow(0 2px 5px rgba(29, 118, 201, 0.45));
+  will-change: transform;
+}
+
+.water-cursor svg {
+  display: block;
+  animation: water-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes water-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.14);
+  }
+}
+
+.water-drop {
+  position: fixed;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  border-radius: 55% 55% 50% 50% / 65% 65% 40% 40%;
+  background: radial-gradient(circle at 35% 30%, #eaf9ff, #4aa8ec 60%, #1d76c9);
+  box-shadow: 0 0 10px rgba(74, 168, 236, 0.75);
+  pointer-events: none;
+  z-index: 9998;
+  animation: water-fall 1.3s cubic-bezier(0.35, 0.05, 0.6, 1) forwards;
+}
+
+@keyframes water-fall {
+  0% {
+    transform: translateY(0) scale(0.55);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(2px) scale(1);
+  }
+  85% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(54px) scale(0.45);
+    opacity: 0;
+  }
+}
+
+.water-ripple {
+  position: fixed;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 999px;
+  border: 2px solid rgba(74, 168, 236, 0.75);
+  pointer-events: none;
+  z-index: 9998;
+  opacity: 0;
+  animation: water-ripple 1.15s ease-out 0.35s forwards;
+}
+
+@keyframes water-ripple {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.3);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(5);
+  }
+}
+
+.water-click-ripple {
+  position: fixed;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 999px;
+  border: 2px solid rgba(74, 168, 236, 0.6);
+  pointer-events: none;
+  z-index: 9998;
+  animation: water-click 0.65s ease-out forwards;
+}
+
+@keyframes water-click {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.4);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(3.4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .water-cursor,
+  .water-drop,
+  .water-ripple,
+  .water-click-ripple {
+    display: none !important;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .water-cursor,
+  .water-drop,
+  .water-ripple,
+  .water-click-ripple {
+    display: none !important;
+  }
+}

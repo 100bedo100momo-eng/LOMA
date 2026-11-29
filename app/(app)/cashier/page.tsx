@@ -10,22 +10,21 @@ import {
   closeShiftAction,
 } from '@/lib/actions';
 import { ActionError } from '@/lib/errors';
-import { Receipt, paymentLabel } from '@/components/Receipt';
+import { Receipt } from '@/components/Receipt';
 import { Modal, Notice, ProductImage, SubmitButton } from '@/components/ui';
-import {
-  formatMoney,
-  formatWeight,
-  roundMoney,
-  roundWeight,
-  weightFromAmount,
-} from '@/lib/format';
+import { formatMoney, formatWeight, roundMoney, roundWeight, weightFromAmount } from '@/lib/format';
 import type { PosProduct, Sale, SaleItem } from '@/lib/types';
 
+type QtyMode = 'kg' | 'g' | 'price' | 'piece';
+
 interface CartLine {
+  key: string;
   product: PosProduct;
   quantity: number;
   amountMode: boolean;
   amount?: number;
+  mode: QtyMode;
+  label: string;
 }
 
 interface ShiftInfo {
@@ -42,10 +41,27 @@ const PAYMENT_METHODS = [
 
 type PaymentMethod = (typeof PAYMENT_METHODS)[number]['id'];
 
+const MODE_LABEL: Record<QtyMode, string> = {
+  kg: 'كيلو',
+  g: 'جرام',
+  price: 'بالسعر',
+  piece: 'قطعة',
+};
+
+/**
+ * الكاشير خطوة بخطوة:
+ *  ١) كل المنتجات → اختيار صنف
+ *  ٢) الكمية (كيلو / جرام / بالسعر / قطعة)
+ *  ٣) صنف آخر أو إنهاء الطلب → إصدار الفاتورة والتحويل للطباعة
+ */
 export default function CashierPage() {
   const [products, setProducts] = useState<PosProduct[]>([]);
   const [search, setSearch] = useState('');
   const [cart, setCart] = useState<CartLine[]>([]);
+  const [step, setStep] = useState<'pick' | 'qty' | 'checkout'>('pick');
+  const [picked, setPicked] = useState<PosProduct | null>(null);
+  const [mode, setMode] = useState<QtyMode>('kg');
+  const [qtyValue, setQtyValue] = useState('');
   const [discountType, setDiscountType] = useState<'none' | 'percent' | 'amount'>('none');
   const [discountValue, setDiscountValue] = useState('');
   const [payments, setPayments] = useState<Record<PaymentMethod, string>>({
@@ -60,6 +76,7 @@ export default function CashierPage() {
   const [customerPhone, setCustomerPhone] = useState('');
   const [isCredit, setIsCredit] = useState(false);
   const [shift, setShift] = useState<ShiftInfo | null>(null);
+  const [sellerName, setSellerName] = useState('البائع');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [processing, setProcessing] = useState(false);
@@ -72,14 +89,14 @@ export default function CashierPage() {
   const [expenseAmount, setExpenseAmount] = useState('');
   const [expenseNote, setExpenseNote] = useState('');
 
-  // جلب المنتجات عبر RPC (فقط سعر البيع، بدون تكلفة)
+  // ===== تحميل البيانات =====
   const loadProducts = useCallback(async () => {
-    const { data, error } = await supabase.rpc('rpc_pos_products');
-    if (error) {
+    const { data, error: err } = await supabase.rpc('rpc_pos_products');
+    if (err) {
       setError('فشل تحميل الأصناف');
       return;
     }
-    setProducts(data as PosProduct[]);
+    setProducts((data ?? []) as PosProduct[]);
   }, []);
 
   const loadShift = useCallback(async () => {
@@ -95,62 +112,145 @@ export default function CashierPage() {
   useEffect(() => {
     loadProducts();
     loadShift();
+    (async () => {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session?.user) return;
+      const { data } = await supabase
+        .from('profiles')
+        .select('full_name')
+        .eq('id', session.user.id)
+        .single();
+      if (data?.full_name) setSellerName(data.full_name as string);
+    })();
   }, [loadProducts, loadShift]);
 
-  // البحث الفوري
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return products;
     return products.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        (p.barcode || '').toLowerCase().includes(q)
+      (p) => p.name.toLowerCase().includes(q) || (p.barcode || '').toLowerCase().includes(q)
     );
   }, [products, search]);
 
-  // ===== سلة المشتريات =====
-  const addToCart = (product: PosProduct) => {
+  // ===== الخطوة ٢: الكمية =====
+  const pickProduct = (product: PosProduct) => {
+    setPicked(product);
+    setMode(product.unit === 'piece' ? 'piece' : 'kg');
+    setQtyValue(product.unit === 'piece' ? '1' : '1');
+    setError('');
+    setStep('qty');
+  };
+
+  const qtyNumber = Number(qtyValue) || 0;
+
+  const computed = useMemo(() => {
+    if (!picked) return { quantity: 0, amount: 0, label: '', warning: '' };
+    const price = Number(picked.price_sell) || 0;
+
+    if (mode === 'price') {
+      const amount = roundMoney(qtyNumber);
+      const quantity = price > 0 ? weightFromAmount(amount, price) : 0;
+      return {
+        quantity,
+        amount,
+        label: `${formatMoney(amount)} (${formatWeight(quantity)})`,
+        warning:
+          picked.unit === 'kg' && quantity > Number(picked.stock)
+            ? `المطلوب أكبر من المخزون (${formatWeight(picked.stock)})`
+            : '',
+      };
+    }
+
+    if (mode === 'piece') {
+      const quantity = roundWeight(Math.max(qtyNumber, 0));
+      return {
+        quantity,
+        amount: roundMoney(quantity * price),
+        label: `${quantity} قطعة`,
+        warning: quantity > Number(picked.stock) ? `المطلوب أكبر من المخزون (${picked.stock})` : '',
+      };
+    }
+
+    // كيلو أو جرام
+    const quantity = mode === 'g' ? roundWeight(qtyNumber / 1000) : roundWeight(qtyNumber);
+    return {
+      quantity,
+      amount: roundMoney(quantity * price),
+      label: `${formatWeight(quantity)}`,
+      warning: quantity > Number(picked.stock) ? `المطلوب أكبر من المخزون (${formatWeight(picked.stock)})` : '',
+    };
+  }, [picked, mode, qtyNumber]);
+
+  const commitPicked = (next: 'pick' | 'checkout') => {
+    if (!picked) return;
+    if (computed.quantity <= 0 || computed.amount <= 0) {
+      setError('اكتب كمية أو مبلغ صحيح');
+      return;
+    }
+    if (computed.warning) {
+      setError(computed.warning);
+      return;
+    }
+
+    const amountMode = mode === 'price';
+    const line: CartLine = {
+      key: `${picked.id}-${amountMode ? 'amt' : 'qty'}-${Date.now()}`,
+      product: picked,
+      quantity: computed.quantity,
+      amountMode,
+      amount: amountMode ? computed.amount : undefined,
+      mode,
+      label: computed.label,
+    };
+
     setCart((prev) => {
-      const existing = prev.find((l) => l.product.id === product.id);
-      if (existing) {
+      const same = prev.find(
+        (l) => l.product.id === picked.id && l.amountMode === amountMode
+      );
+      if (same) {
         return prev.map((l) =>
-          l.product.id === product.id
-            ? { ...l, quantity: roundWeight(l.quantity + (product.unit === 'piece' ? 1 : 0.001)) }
+          l.key === same.key
+            ? {
+                ...l,
+                quantity: roundWeight(l.quantity + line.quantity),
+                amount: amountMode ? roundMoney((l.amount ?? 0) + (line.amount ?? 0)) : undefined,
+                label: amountMode
+                  ? formatMoney(roundMoney((l.amount ?? 0) + (line.amount ?? 0)))
+                  : formatWeight(roundWeight(l.quantity + line.quantity)),
+              }
             : l
         );
       }
-      return [...prev, { product, quantity: product.unit === 'piece' ? 1 : 0.5, amountMode: false }];
+      return [...prev, line];
     });
+
+    setPicked(null);
+    setQtyValue('');
+    setError('');
+    setStep(next);
   };
 
-  const updateQty = (productId: string, qty: string) => {
-    const n = parseFloat(qty);
-    if (isNaN(n) || n <= 0) return;
-    setCart((prev) =>
-      prev.map((l) => (l.product.id === productId ? { ...l, quantity: roundWeight(n), amountMode: false } : l))
+  const editLine = (line: CartLine) => {
+    setCart((prev) => prev.filter((l) => l.key !== line.key));
+    setPicked(line.product);
+    setMode(line.amountMode ? 'price' : line.mode);
+    setQtyValue(
+      line.amountMode
+        ? String(line.amount ?? '')
+        : String(line.mode === 'g' ? roundWeight(line.quantity * 1000) : line.quantity)
     );
+    setStep('qty');
   };
 
-  const setAmountMode = (productId: string, amount: string) => {
-    const n = parseFloat(amount);
-    if (isNaN(n) || n <= 0) return;
-    const product = products.find((p) => p.id === productId);
-    if (!product || product.price_sell <= 0) return;
-    setCart((prev) =>
-      prev.map((l) =>
-        l.product.id === productId
-          ? { ...l, amountMode: true, amount: roundMoney(n), quantity: weightFromAmount(n, product.price_sell) }
-          : l
-      )
-    );
-  };
+  const removeLine = (key: string) => setCart((prev) => prev.filter((l) => l.key !== key));
 
-  const removeFromCart = (productId: string) => {
-    setCart((prev) => prev.filter((l) => l.product.id !== productId));
-  };
-
-  const clearCart = () => {
+  const resetOrder = () => {
     setCart([]);
+    setPicked(null);
+    setQtyValue('');
+    setStep('pick');
     setDiscountType('none');
     setDiscountValue('');
     setPayments({ cash: '', wallet: '', instapay: '', card: '' });
@@ -162,8 +262,11 @@ export default function CashierPage() {
   };
 
   // ===== الحساب =====
+  const itemAmount = (l: CartLine) =>
+    l.amountMode ? (l.amount ?? 0) : roundMoney(l.quantity * l.product.price_sell);
+
   const subtotal = useMemo(
-    () => roundMoney(cart.reduce((sum, l) => sum + (l.amount ?? roundMoney(l.quantity * l.product.price_sell)), 0)),
+    () => roundMoney(cart.reduce((sum, l) => sum + itemAmount(l), 0)),
     [cart]
   );
 
@@ -171,7 +274,7 @@ export default function CashierPage() {
     if (discountType === 'none' || !discountValue) return 0;
     const v = parseFloat(discountValue);
     if (isNaN(v)) return 0;
-    if (discountType === 'percent') return roundMoney(Math.min(v, 100) * subtotal / 100);
+    if (discountType === 'percent') return roundMoney((Math.min(v, 100) * subtotal) / 100);
     return roundMoney(Math.min(v, subtotal));
   }, [discountType, discountValue, subtotal]);
 
@@ -190,30 +293,26 @@ export default function CashierPage() {
 
   const change = roundMoney(Math.max(totalPaidInput - total, 0));
 
-  // ===== الدفع والإصدار =====
-  const handlePay = async () => {
+  // ===== إصدار الفاتورة + الطباعة =====
+  const issueOrder = async () => {
     setError('');
     setSuccess('');
 
     if (cart.length === 0) {
-      setError('السلة فارغة');
+      setError('الطلب فارغ — اختر منتجاً أولاً');
       return;
     }
 
     setProcessing(true);
     try {
-      const items = cart.map((l) => {
-        const amount = l.amountMode ? (l.amount ?? 0) : undefined;
-        return {
-          product_id: l.product.id,
-          quantity: l.quantity,
-          unit_price: l.product.price_sell,
-          amount,
-          amount_mode: l.amountMode,
-        };
-      });
+      const items = cart.map((l) => ({
+        product_id: l.product.id,
+        quantity: l.quantity,
+        unit_price: l.product.price_sell,
+        amount: l.amountMode ? (l.amount ?? 0) : undefined,
+        amount_mode: l.amountMode,
+      }));
 
-      // مفتاح فريد لكل عملية — يمنع الفاتورة المكررة عند الضغط المزدوج
       const idempotencyKey = `sale-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
       const paymentList = [
@@ -233,8 +332,8 @@ export default function CashierPage() {
         is_credit: isCredit,
         items,
         discount,
-        paid_amount: isCredit ? total : totalPaidInput,
-        payments: paymentList,
+        paid_amount: isCredit ? total : totalPaidInput || total,
+        payments: paymentList.length > 0 ? paymentList : [{ method: selectedMethod, amount: total }],
         payment_method: isCredit ? 'credit' : selectedMethod,
         note: null,
       });
@@ -252,9 +351,11 @@ export default function CashierPage() {
 
         setLastSale({ sale: saleData as Sale, items: itemData as SaleItem[] });
         setSuccess(`تم إصدار الفاتورة رقم ${result.invoice_no} — ${formatMoney(result.total)}`);
-        clearCart();
+        resetOrder();
         loadProducts();
         loadShift();
+        // تحويل تلقائي إلى الطباعة
+        setTimeout(() => window.print(), 500);
       }
     } catch (e) {
       setError(e instanceof ActionError ? e.message : 'حدث خطأ، حاول مرة أخرى');
@@ -263,11 +364,7 @@ export default function CashierPage() {
     }
   };
 
-  const handlePrint = () => {
-    window.print();
-  };
-
-  // ===== الوردية =====
+  // ===== الوردية والمصروف =====
   const openShift = async () => {
     setError('');
     try {
@@ -293,14 +390,15 @@ export default function CashierPage() {
       setClosingCash('');
       setShift(null);
       setSuccess(
-        `تم تقفيل الوردية — المتوقع ${formatMoney(result?.expected_cash ?? 0)}، الفرق ${formatMoney(result?.difference ?? 0)}`
+        `تم تقفيل الوردية — المتوقع ${formatMoney(result?.expected_cash ?? 0)}، الفرق ${formatMoney(
+          result?.difference ?? 0
+        )}`
       );
     } catch (e) {
       setError(e instanceof ActionError ? e.message : 'فشل تقفيل الوردية');
     }
   };
 
-  // ===== المصروف =====
   const submitExpense = async () => {
     setError('');
     try {
@@ -320,15 +418,17 @@ export default function CashierPage() {
     }
   };
 
-  const itemAmount = (l: CartLine) => (l.amountMode ? (l.amount ?? 0) : roundMoney(l.quantity * l.product.price_sell));
+  const stepIndex = step === 'pick' ? 1 : step === 'qty' ? 2 : 3;
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5 pb-24 lg:pb-0">
       {/* شريط الوضع */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-olive-800 dark:text-olive-50">الكاشير</h1>
-          <p className="text-sm text-olive-500 dark:text-olive-400">نقطة بيع — البيع بالوزن والمبلغ والقطعة</p>
+          <p className="text-sm text-olive-500 dark:text-olive-400">
+            اختار المنتج → اكتب الكمية (كيلو / جرام / بالسعر) → إنهاء الطلب → طباعة
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {shift ? (
@@ -352,193 +452,315 @@ export default function CashierPage() {
       {error && <Notice type="error">{error}</Notice>}
       {success && <Notice type="success">{success}</Notice>}
 
-      <div className="grid gap-5 lg:grid-cols-[1fr_400px]">
-        {/* ===== منطقة الأصناف ===== */}
+      {/* مؤشر الخطوات */}
+      <div className="flex items-center gap-2 text-xs font-semibold">
+        {[
+          { n: 1, label: 'المنتج' },
+          { n: 2, label: 'الكمية' },
+          { n: 3, label: 'إنهاء الطلب والطباعة' },
+        ].map((s) => (
+          <div
+            key={s.n}
+            className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 ${
+              stepIndex === s.n
+                ? 'bg-olive-600 text-white'
+                : stepIndex > s.n
+                  ? 'bg-olive-100 text-olive-700 dark:bg-olive-900/50 dark:text-olive-200'
+                  : 'bg-olive-50 text-olive-400 dark:bg-olive-900/20'
+            }`}
+          >
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/20 text-[11px]">{s.n}</span>
+            {s.label}
+          </div>
+        ))}
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-[1fr_380px]">
+        {/* ===== منطقة العمل ===== */}
         <div className="flex flex-col gap-3">
-          {/* البحث + إضافة مباشر */}
-          <div className="flex gap-2">
-            <input
-              className="input"
-              placeholder="بحث بالاسم أو الباركود…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-
-          <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-6">
-            {filtered.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => addToCart(p)}
-                className="card group flex flex-col overflow-hidden p-0 text-right transition hover:-translate-y-0.5 hover:shadow-md"
-              >
-                <ProductImage
-                  src={p.image_url}
-                  name={p.name}
-                  className="aspect-square w-full bg-olive-50 object-cover"
-                />
-                <div className="flex flex-col gap-0.5 p-2">
-                  <span className="text-xs font-bold leading-tight text-olive-800 dark:text-olive-50">
-                    {p.name}
-                  </span>
-                  <span className="text-sm font-extrabold text-olive-600 dark:text-olive-300">
-                    {formatMoney(p.price_sell)}
-                    <span className="text-[10px] font-normal text-olive-400"> /{p.unit === 'kg' ? 'كجم' : 'قطعة'}</span>
-                  </span>
-                  <span className="text-[10px] text-olive-400">
-                    المخزون: {formatWeight(p.stock)}
-                  </span>
-                </div>
-              </button>
-            ))}
-          </div>
-          {filtered.length === 0 && (
-            <p className="py-8 text-center text-sm text-olive-400">لا توجد أصناف مطابقة للبحث</p>
-          )}
-        </div>
-
-        {/* ===== منطقة السلة ===== */}
-        <div className="card flex flex-col gap-3 p-4 lg:sticky lg:top-20 lg:self-start">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-olive-800 dark:text-olive-50">السلة</h2>
-            {cart.length > 0 && (
-              <button type="button" onClick={clearCart} className="btn-ghost !px-2 !py-1 text-xs">
-                مسح
-              </button>
-            )}
-          </div>
-
-          {cart.length === 0 ? (
-            <div className="rounded-xl bg-olive-50 py-8 text-center text-sm text-olive-400 dark:bg-olive-900/20">
-              السلة فارغة — اختر صنفاً بالضغط عليه
-            </div>
-          ) : (
-            <ul className="flex flex-col gap-2.5">
-              {cart.map((line) => (
-                <li key={line.product.id} className="rounded-xl border border-olive-200 p-2.5 dark:border-olive-800">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <ProductImage
-                        src={line.product.image_url}
-                        name={line.product.name}
-                        className="h-10 w-10 shrink-0 rounded-lg bg-olive-50 object-cover"
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-bold text-olive-800 dark:text-olive-50">
-                          {line.product.name}
-                        </p>
-                        <p className="text-xs text-olive-400">{formatMoney(line.product.price_sell)}/{line.product.unit === 'kg' ? 'كجم' : 'قطعة'}</p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => removeFromCart(line.product.id)}
-                        className="rounded-lg px-1.5 py-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30"
-                        aria-label="حذف"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* إدخال الكمية أو المبلغ */}
-                  <div className="mt-2 flex flex-col gap-1.5">
-                    {line.amountMode ? (
-                      <>
-                        <div className="flex items-center gap-1.5">
-                          <span className="shrink-0 text-xs font-semibold text-olive-600 dark:text-olive-300">بـ</span>
-                          <input
-                            type="number"
-                            min="0.01"
-                            step="0.01"
-                            className="input !py-1.5 text-sm"
-                            value={line.amount ?? ''}
-                            onChange={(e) => setAmountMode(line.product.id, e.target.value)}
-                          />
-                          <span className="shrink-0 text-xs text-olive-400">ج.م</span>
-                        </div>
-                        <p className="text-[11px] text-olive-500 dark:text-olive-400">
-                          الوزن المقابل: {formatWeight(line.quantity)}
-                        </p>
-                      </>
-                    ) : (
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="number"
-                          min="0.001"
-                          step="0.001"
-                          className="input !py-1.5 text-sm"
-                          value={line.quantity}
-                          onChange={(e) => updateQty(line.product.id, e.target.value)}
-                        />
-                        <span className="shrink-0 text-xs text-olive-400">
-                          {line.product.unit === 'kg' ? 'كجم' : 'قطعة'}
+          {step === 'pick' && (
+            <>
+              <input
+                className="input"
+                placeholder="بحث بالاسم أو الباركود…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              <p className="text-xs text-olive-500 dark:text-olive-400">
+                كل المنتجات ({filtered.length}) — دوس على الصنف عشان تكتب الكمية
+              </p>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+                {filtered.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => pickProduct(p)}
+                    className="card group flex flex-col overflow-hidden p-0 text-right transition hover:-translate-y-0.5 hover:shadow-md"
+                  >
+                    <ProductImage
+                      src={p.image_url}
+                      name={p.name}
+                      className="aspect-square w-full bg-olive-50 object-cover"
+                    />
+                    <div className="flex flex-col gap-0.5 p-2">
+                      <span className="text-xs font-bold leading-tight text-olive-800 dark:text-olive-50">
+                        {p.name}
+                      </span>
+                      <span className="text-sm font-extrabold text-olive-600 dark:text-olive-300">
+                        {formatMoney(p.price_sell)}
+                        <span className="text-[10px] font-normal text-olive-400">
+                          {' '}
+                          /{p.unit === 'kg' ? 'كجم' : 'قطعة'}
                         </span>
-                        {line.product.unit === 'kg' && (
-                          <button
-                            type="button"
-                            onClick={() => setAmountMode(line.product.id, (line.amount ?? line.quantity * line.product.price_sell).toString())}
-                            className="shrink-0 rounded-lg px-1.5 py-1 text-[10px] font-semibold text-olive-600 hover:bg-olive-100 dark:text-olive-300 dark:hover:bg-olive-900/40"
-                          >
-                            بيع بالمبلغ
-                          </button>
-                        )}
-                      </div>
-                    )}
-                    <p className="text-right text-sm font-bold text-olive-700 dark:text-olive-200">
-                      {formatMoney(itemAmount(line))}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ul>
+                      </span>
+                      <span className="text-[10px] text-olive-400">
+                        المخزون: {p.unit === 'kg' ? formatWeight(p.stock) : `${p.stock} قطعة`}
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+              {filtered.length === 0 && (
+                <p className="py-8 text-center text-sm text-olive-400">لا توجد أصناف مطابقة للبحث</p>
+              )}
+            </>
           )}
 
-          {/* الخصم */}
-          {cart.length > 0 && (
-            <div className="rounded-xl bg-olive-50 p-2.5 dark:bg-olive-900/20">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-olive-600 dark:text-olive-300">الخصم</span>
-                <div className="flex gap-1">
-                  {(['none', 'percent', 'amount'] as const).map((t) => (
+          {step === 'qty' && picked && (
+            <div className="card flex flex-col gap-4 p-4">
+              <div className="flex items-center gap-3">
+                <ProductImage
+                  src={picked.image_url}
+                  name={picked.name}
+                  className="h-16 w-16 shrink-0 rounded-xl bg-olive-50 object-cover"
+                />
+                <div className="min-w-0">
+                  <h2 className="text-lg font-extrabold text-olive-800 dark:text-olive-50">{picked.name}</h2>
+                  <p className="text-sm text-olive-500 dark:text-olive-300">
+                    {formatMoney(picked.price_sell)} / {picked.unit === 'kg' ? 'كجم' : 'قطعة'} · المتاح:{' '}
+                    {picked.unit === 'kg' ? formatWeight(picked.stock) : `${picked.stock} قطعة`}
+                  </p>
+                </div>
+              </div>
+
+              {/* وحدة الإدخال */}
+              <div>
+                <p className="label mb-1">طريقة الإدخال</p>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {(picked.unit === 'piece'
+                    ? (['piece', 'price'] as QtyMode[])
+                    : (['kg', 'g', 'price'] as QtyMode[])
+                  ).map((m) => (
                     <button
-                      key={t}
+                      key={m}
                       type="button"
-                      onClick={() => setDiscountType(t)}
-                      className={`rounded-lg px-2 py-1 text-[10px] font-semibold ${
-                        discountType === t
-                          ? 'bg-olive-600 text-white'
-                          : 'bg-olive-200/60 text-olive-600 dark:bg-olive-800/50 dark:text-olive-300'
+                      onClick={() => {
+                        setMode(m);
+                        setQtyValue('');
+                      }}
+                      className={`rounded-xl px-3 py-2 text-sm font-bold transition ${
+                        mode === m
+                          ? 'bg-olive-600 text-white shadow-sm'
+                          : 'bg-olive-100 text-olive-700 hover:bg-olive-200 dark:bg-olive-900/40 dark:text-olive-200'
                       }`}
                     >
-                      {t === 'none' ? 'بدون' : t === 'percent' ? 'نسبة %' : 'مبلغ'}
+                      {MODE_LABEL[m]}
                     </button>
                   ))}
                 </div>
               </div>
-              {discountType !== 'none' && (
-                <div className="mt-1.5 flex items-center gap-1.5">
+
+              {/* الإدخال */}
+              <div>
+                <label className="label" htmlFor="cashierQty">
+                  {mode === 'price'
+                    ? 'المبلغ بالجنيه'
+                    : mode === 'g'
+                      ? 'الوزن بالجرام'
+                      : mode === 'piece'
+                        ? 'العدد (قطع)'
+                        : 'الوزن بالكيلو'}
+                </label>
+                <div className="flex items-center gap-2">
                   <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    className="input !py-1.5 text-sm"
-                    placeholder={discountType === 'percent' ? 'نسبة الخصم' : 'مبلغ الخصم'}
-                    value={discountValue}
-                    onChange={(e) => setDiscountValue(e.target.value)}
+                    id="cashierQty"
+                    className="input text-lg font-bold"
+                    inputMode="decimal"
+                    autoFocus
+                    value={qtyValue}
+                    onChange={(e) => setQtyValue(e.target.value)}
+                    placeholder={mode === 'price' ? '50' : mode === 'g' ? '250' : '1'}
                   />
-                  {discountType === 'percent' && <span className="text-xs text-olive-400">%</span>}
+                  <span className="shrink-0 text-sm font-semibold text-olive-500 dark:text-olive-300">
+                    {mode === 'price' ? 'ج.م' : mode === 'g' ? 'جرام' : mode === 'piece' ? 'قطعة' : 'كجم'}
+                  </span>
                 </div>
-              )}
+
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {(mode === 'price'
+                    ? [10, 20, 50, 100]
+                    : mode === 'g'
+                      ? [100, 250, 500, 750]
+                      : mode === 'piece'
+                        ? [1, 2, 3, 5]
+                        : [0.25, 0.5, 1, 2]
+                  ).map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setQtyValue(String(v))}
+                      className="rounded-lg bg-olive-100 px-2.5 py-1 text-xs font-semibold text-olive-700 hover:bg-olive-200 dark:bg-olive-900/40 dark:text-olive-200"
+                    >
+                      {v}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* الناتج */}
+              <div className="rounded-xl bg-olive-900 p-3 text-olive-50 dark:bg-olive-950">
+                <div className="flex items-center justify-between text-sm">
+                  <span>المطلوب</span>
+                  <span className="font-extrabold">
+                    {mode === 'price' ? formatMoney(computed.amount) : computed.label}
+                  </span>
+                </div>
+                <div className="mt-1 flex items-center justify-between text-xs text-olive-300">
+                  <span>الوزن المحسوب</span>
+                  <span>{formatWeight(computed.quantity)}</span>
+                </div>
+                <div className="mt-1 flex items-center justify-between text-base font-extrabold">
+                  <span>الإجمالي</span>
+                  <span>{formatMoney(computed.amount)}</span>
+                </div>
+              </div>
+              {computed.warning && <Notice type="error">{computed.warning}</Notice>}
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => commitPicked('pick')}
+                  className="btn-secondary flex-1 !py-3 text-sm"
+                >
+                  ➕ إضافة ومنتج آخر
+                </button>
+                <button
+                  type="button"
+                  onClick={() => commitPicked('checkout')}
+                  className="btn-primary flex-1 !py-3 text-sm"
+                >
+                  ✅ إضافة وإنهاء الطلب
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPicked(null);
+                    setStep('pick');
+                    setError('');
+                  }}
+                  className="btn-ghost !py-3 text-xs"
+                >
+                  إلغاء
+                </button>
+              </div>
             </div>
           )}
 
-          {/* العميل الآجل */}
-          {cart.length > 0 && (
-            <div className="flex flex-col gap-1.5 rounded-xl bg-olive-50 p-2.5 dark:bg-olive-900/20">
-              <div className="flex items-center gap-2">
+          {step === 'checkout' && (
+            <div className="card flex flex-col gap-3 p-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold text-olive-800 dark:text-olive-50">مراجعة الطلب</h2>
+                <button
+                  type="button"
+                  onClick={() => setStep('pick')}
+                  className="btn-ghost !px-2 !py-1 text-xs"
+                >
+                  + إضافة منتج
+                </button>
+              </div>
+
+              {cart.length === 0 ? (
+                <p className="py-6 text-center text-sm text-olive-400">الطلب فارغ</p>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {cart.map((line) => (
+                    <li
+                      key={line.key}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-olive-200 p-2.5 dark:border-olive-800"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-olive-800 dark:text-olive-50">
+                          {line.product.name}
+                        </p>
+                        <p className="text-[11px] text-olive-500 dark:text-olive-400">
+                          {line.label} · {formatMoney(line.product.price_sell)}/
+                          {line.product.unit === 'kg' ? 'كجم' : 'قطعة'}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <span className="text-sm font-extrabold text-olive-700 dark:text-olive-200">
+                          {formatMoney(itemAmount(line))}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => editLine(line)}
+                          className="rounded-lg px-1.5 py-1 text-[11px] font-semibold text-olive-600 hover:bg-olive-100 dark:text-olive-300 dark:hover:bg-olive-900/40"
+                        >
+                          تعديل
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeLine(line.key)}
+                          className="rounded-lg px-1.5 py-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30"
+                          aria-label="حذف"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {/* الخصم */}
+              <div className="rounded-xl bg-olive-50 p-2.5 dark:bg-olive-900/20">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-olive-600 dark:text-olive-300">الخصم</span>
+                  <div className="flex gap-1">
+                    {(['none', 'percent', 'amount'] as const).map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setDiscountType(t)}
+                        className={`rounded-lg px-2 py-1 text-[10px] font-semibold ${
+                          discountType === t
+                            ? 'bg-olive-600 text-white'
+                            : 'bg-olive-200/60 text-olive-600 dark:bg-olive-800/50 dark:text-olive-300'
+                        }`}
+                      >
+                        {t === 'none' ? 'بدون' : t === 'percent' ? 'نسبة %' : 'مبلغ'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {discountType !== 'none' && (
+                  <div className="mt-1.5 flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      className="input !py-1.5 text-sm"
+                      placeholder={discountType === 'percent' ? 'نسبة الخصم' : 'مبلغ الخصم'}
+                      value={discountValue}
+                      onChange={(e) => setDiscountValue(e.target.value)}
+                    />
+                    {discountType === 'percent' && <span className="text-xs text-olive-400">%</span>}
+                  </div>
+                )}
+              </div>
+
+              {/* العميل الآجل */}
+              <div className="flex flex-col gap-1.5 rounded-xl bg-olive-50 p-2.5 dark:bg-olive-900/20">
                 <label className="flex items-center gap-1.5 text-xs font-semibold text-olive-600 dark:text-olive-300">
                   <input
                     type="checkbox"
@@ -548,125 +770,205 @@ export default function CashierPage() {
                   />
                   بيع آجل
                 </label>
+                {isCredit && (
+                  <>
+                    <input
+                      className="input !py-1.5 text-sm"
+                      placeholder="اسم العميل (اختياري)"
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                    />
+                    <input
+                      className="input !py-1.5 text-sm"
+                      placeholder="تليفون العميل"
+                      value={customerPhone}
+                      onChange={(e) => setCustomerPhone(e.target.value)}
+                    />
+                  </>
+                )}
               </div>
-              {isCredit && (
-                <>
-                  <input
-                    className="input !py-1.5 text-sm"
-                    placeholder="اسم العميل (اختياري)"
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                  />
-                  <input
-                    className="input !py-1.5 text-sm"
-                    placeholder="تليفون العميل"
-                    value={customerPhone}
-                    onChange={(e) => setCustomerPhone(e.target.value)}
-                  />
-                </>
-              )}
-            </div>
-          )}
 
-          {/* المدفوعات */}
-          {cart.length > 0 && (
-            <div className="rounded-xl bg-olive-50 p-2.5 dark:bg-olive-900/20">
-              <p className="mb-1.5 text-xs font-semibold text-olive-600 dark:text-olive-300">طريقة الدفع</p>
-              <div className="grid grid-cols-2 gap-1.5">
-                {PAYMENT_METHODS.map((m) => (
-                  <div key={m.id} className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedMethod(m.id)}
-                      className={`shrink-0 rounded-lg px-1.5 py-1 text-[10px] font-semibold ${
-                        selectedMethod === m.id && !isCredit
-                          ? 'bg-olive-600 text-white'
-                          : 'bg-olive-200/60 text-olive-600 dark:bg-olive-800/50 dark:text-olive-300'
-                      }`}
-                    >
-                      {m.label}
-                    </button>
+              {/* المدفوعات */}
+              {!isCredit && (
+                <div className="rounded-xl bg-olive-50 p-2.5 dark:bg-olive-900/20">
+                  <p className="mb-1.5 text-xs font-semibold text-olive-600 dark:text-olive-300">طريقة الدفع</p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {PAYMENT_METHODS.map((m) => (
+                      <div key={m.id} className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedMethod(m.id);
+                            setPayments((prev) => ({ ...prev, [m.id]: String(total) }));
+                          }}
+                          className={`shrink-0 rounded-lg px-1.5 py-1 text-[10px] font-semibold ${
+                            selectedMethod === m.id
+                              ? 'bg-olive-600 text-white'
+                              : 'bg-olive-200/60 text-olive-600 dark:bg-olive-800/50 dark:text-olive-300'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          className="input !py-1.5 text-sm"
+                          placeholder="0"
+                          value={payments[m.id]}
+                          onChange={(e) => setPayments((prev) => ({ ...prev, [m.id]: e.target.value }))}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-1.5 flex items-center gap-1.5">
+                    <span className="shrink-0 text-xs font-semibold text-olive-600 dark:text-olive-300">
+                      المدفوع:
+                    </span>
                     <input
                       type="number"
                       min="0"
                       step="0.01"
                       className="input !py-1.5 text-sm"
-                      placeholder="0"
-                      value={payments[m.id]}
-                      onChange={(e) =>
-                        setPayments((prev) => ({ ...prev, [m.id]: e.target.value }))
-                      }
+                      placeholder={String(total)}
+                      value={paidAmount}
+                      onChange={(e) => setPaidAmount(e.target.value)}
                     />
                   </div>
-                ))}
-              </div>
-              <div className="mt-1.5 flex items-center gap-1.5">
-                <span className="shrink-0 text-xs font-semibold text-olive-600 dark:text-olive-300">
-                  المجموع المدفوع:
-                </span>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  className="input !py-1.5 text-sm"
-                  placeholder="اتركه ليحسب من المدفوعات"
-                  value={paidAmount}
-                  onChange={(e) => setPaidAmount(e.target.value)}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* الإجمالي */}
-          {cart.length > 0 && (
-            <div className="flex flex-col gap-1.5 rounded-xl bg-olive-900 p-3 text-olive-50 dark:bg-olive-950">
-              <div className="flex justify-between text-sm">
-                <span>المجموع</span>
-                <span>{formatMoney(subtotal)}</span>
-              </div>
-              {discount > 0 && (
-                <div className="flex justify-between text-sm">
-                  <span>الخصم</span>
-                  <span>-{formatMoney(discount)}</span>
                 </div>
               )}
-              <div className="flex justify-between border-t border-olive-700 pt-1.5 text-base font-extrabold">
-                <span>الإجمالي</span>
-                <span>{formatMoney(total)}</span>
-              </div>
-              {!isCredit && (
-                <>
-                  <div className="flex justify-between text-xs text-olive-300">
-                    <span>المدفوع</span>
-                    <span>{formatMoney(totalPaidInput)}</span>
-                  </div>
-                  <div className="flex justify-between text-xs text-amber-300">
-                    <span>الباقي</span>
-                    <span>{formatMoney(change)}</span>
-                  </div>
-                </>
-              )}
-              <SubmitButton onClick={handlePay} loading={processing} className="mt-1 w-full !bg-white !text-olive-800">
-                دفع — إصدار الإيصال
-              </SubmitButton>
             </div>
+          )}
+        </div>
+
+        {/* ===== ملخص الطلب ===== */}
+        <div className="card flex flex-col gap-3 p-4 lg:sticky lg:top-20 lg:self-start">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-bold text-olive-800 dark:text-olive-50">
+              الطلب ({cart.length})
+            </h2>
+            {cart.length > 0 && (
+              <button type="button" onClick={resetOrder} className="btn-ghost !px-2 !py-1 text-xs">
+                مسح
+              </button>
+            )}
+          </div>
+
+          {cart.length === 0 ? (
+            <div className="rounded-xl bg-olive-50 py-6 text-center text-sm text-olive-400 dark:bg-olive-900/20">
+              الطلب فارغ — اختار منتج من القائمة
+            </div>
+          ) : (
+            <ul className="flex max-h-64 flex-col gap-1.5 overflow-y-auto">
+              {cart.map((line) => (
+                <li key={line.key} className="flex items-center justify-between gap-2 text-xs">
+                  <span className="min-w-0 truncate text-olive-700 dark:text-olive-200">{line.product.name}</span>
+                  <span className="shrink-0 font-bold text-olive-800 dark:text-olive-50">
+                    {formatMoney(itemAmount(line))}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="flex flex-col gap-1 rounded-xl bg-olive-900 p-3 text-olive-50 dark:bg-olive-950">
+            <div className="flex justify-between text-sm">
+              <span>المجموع</span>
+              <span>{formatMoney(subtotal)}</span>
+            </div>
+            {discount > 0 && (
+              <div className="flex justify-between text-sm">
+                <span>الخصم</span>
+                <span>-{formatMoney(discount)}</span>
+              </div>
+            )}
+            <div className="flex justify-between border-t border-olive-700 pt-1.5 text-base font-extrabold">
+              <span>الإجمالي</span>
+              <span>{formatMoney(total)}</span>
+            </div>
+            {!isCredit && (
+              <>
+                <div className="flex justify-between text-xs text-olive-300">
+                  <span>المدفوع</span>
+                  <span>{formatMoney(totalPaidInput || total)}</span>
+                </div>
+                <div className="flex justify-between text-xs text-amber-300">
+                  <span>الباقي</span>
+                  <span>{formatMoney(Math.max((totalPaidInput || total) - total, 0))}</span>
+                </div>
+              </>
+            )}
+            <SubmitButton
+              onClick={step === 'checkout' ? issueOrder : () => setStep('checkout')}
+              loading={processing}
+              disabled={cart.length === 0}
+              className="mt-1 w-full !bg-white !text-olive-800"
+            >
+              {step === 'checkout' ? '🖨 إنهاء الطلب وطباعة الفاتورة' : 'متابعة — إنهاء الطلب'}
+            </SubmitButton>
+          </div>
+          {step !== 'pick' && (
+            <button
+              type="button"
+              onClick={() => {
+                setPicked(null);
+                setStep('pick');
+              }}
+              className="btn-ghost !py-2 text-xs"
+            >
+              ← اختيار منتج تاني
+            </button>
           )}
         </div>
       </div>
 
+      {/* شريط سفلي للموبايل */}
+      {cart.length > 0 && (
+        <div className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-olive-200 bg-white/95 p-2.5 shadow-lg backdrop-blur lg:hidden dark:border-olive-800 dark:bg-olive-950/95">
+          <div className="flex items-center gap-2">
+            <div className="flex min-w-0 flex-col">
+              <span className="text-[11px] text-olive-500 dark:text-olive-400">
+                {cart.length} صنف · الإجمالي
+              </span>
+              <span className="text-base font-extrabold text-olive-800 dark:text-olive-50">
+                {formatMoney(total)}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => (step === 'checkout' ? issueOrder() : setStep('checkout'))}
+              disabled={processing}
+              className="btn-primary ml-auto flex-1 !py-3 text-sm"
+            >
+              {processing
+                ? 'جارٍ الإصدار…'
+                : step === 'checkout'
+                  ? '🖨 إنهاء الطلب وطباعة'
+                  : 'متابعة — إنهاء الطلب'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ===== إيصال آخر عملية ===== */}
       {lastSale && (
         <div className="card flex flex-col gap-3 p-5">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-bold text-olive-800 dark:text-olive-50">
-              فاتورة رقم {lastSale.sale.invoice_no}
+              فاتورة رقم {lastSale.sale.invoice_no} — {formatMoney(lastSale.sale.total)}
             </h2>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => window.print()} className="btn-primary !py-1.5 text-xs">
+                🖨 طباعة تاني
+              </button>
+              <Link href={`/invoices/${lastSale.sale.id}`} className="btn-ghost !py-1.5 text-xs">
+                📄 فاتورة A4
+              </Link>
+              <Link href={`/invoices/${lastSale.sale.id}/receipt`} className="btn-ghost !py-1.5 text-xs">
+                🧾 إيصال
+              </Link>
               <button type="button" onClick={() => setLastSale(null)} className="btn-ghost !py-1.5 text-xs">
                 إغلاق
-              </button>
-              <button type="button" onClick={handlePrint} className="btn-secondary !py-1.5 text-xs">
-                طباعة الإيصال
               </button>
             </div>
           </div>
@@ -685,7 +987,7 @@ export default function CashierPage() {
                   <tr key={item.id} className="border-b border-olive-100 dark:border-olive-900/50">
                     <td className="py-2 pr-3 font-semibold">{item.product_name}</td>
                     <td className="py-2 pr-3">
-                      {formatWeight(item.quantity)}
+                      {item.unit === 'piece' ? `${item.quantity} قطعة` : formatWeight(item.quantity)}
                       {item.amount_mode && ' (بالجنيه)'}
                     </td>
                     <td className="py-2 pr-3">{formatMoney(item.unit_price)}</td>
@@ -709,7 +1011,12 @@ export default function CashierPage() {
       )}
 
       {/* ===== نوافذ الوردية والمصروف ===== */}
-      <Modal open={showShiftModal} onClose={() => setShowShiftModal(false)} title={shiftMode === 'open' ? 'فتح وردية' : 'تقفيل الوردية'} size="sm">
+      <Modal
+        open={showShiftModal}
+        onClose={() => setShowShiftModal(false)}
+        title={shiftMode === 'open' ? 'فتح وردية' : 'تقفيل الوردية'}
+        size="sm"
+      >
         {shiftMode === 'open' ? (
           <div className="flex flex-col gap-3">
             <p className="text-sm text-olive-500 dark:text-olive-400">
@@ -781,9 +1088,7 @@ export default function CashierPage() {
       </Modal>
 
       {/* منطقة الطباعة (تُطبع فقط) */}
-      {lastSale && (
-        <Receipt sale={lastSale.sale} items={lastSale.items} sellerName="البائع" />
-      )}
+      {lastSale && <Receipt sale={lastSale.sale} items={lastSale.items} sellerName={sellerName} />}
     </div>
   );
 }

@@ -50,6 +50,12 @@ jobs:
             esac
             echo "-- /invoices/new invoice type tabs --"
             curl -sS -H "Cookie: $COOKIE" "$SITE/invoices/new" | grep -o 'فاتورة استخراج (بيع)\|فاتورة تحصيل (سداد)\|اختر منتجاً' | sort -u | head -5
+            echo "-- cashier flow (منتج → كمية → إنهاء الطلب) --"
+            curl -sS -H "Cookie: $COOKIE" "$SITE/cashier" | grep -o 'إنهاء الطلب\|بالسعر\|جرام\|طريقة الإدخال' | sort -u | head -6
+            echo "-- owner product delete button --"
+            curl -sS -H "Cookie: $COOKIE" "$SITE/products" | grep -o 'حذف المنتج\|🗑 حذف\|أرشفة' | sort -u | head -4
+            echo "-- water cursor markup --"
+            curl -sS -H "Cookie: $COOKIE" "$SITE/cashier" | grep -o 'water-cursor' | sort -u | head -2
             echo "-- mobile bar markup on /dashboard --"
             curl -sS -H "Cookie: $COOKIE" "$SITE/dashboard" | grep -o 'no-scrollbar\|snap-mandatory\|overscroll-x-contain' | sort -u | head -5
             for p in / /dashboard /cashier /products /inventory /purchases /suppliers /deliveries /shifts /reports /invoices /invoices/new /orders /notifications /password /customers /expenses /users /audit /settings; do

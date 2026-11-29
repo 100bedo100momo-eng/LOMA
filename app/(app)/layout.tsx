@@ -8,6 +8,7 @@ import { AppShell } from '@/components/AppShell';
 import { Footer } from '@/components/Footer';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { PresenceHeartbeat } from '@/components/PresenceHeartbeat';
+import { WaterCursor } from '@/components/WaterCursor';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,6 +45,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         {children}
       </AppShell>
       <PresenceHeartbeat enabled={settings.features.presence} path={pathname} />
+      <WaterCursor />
       <div className="no-print fixed bottom-16 right-3 z-40 lg:bottom-3 lg:right-4">
         <ThemeToggle />
       </div>

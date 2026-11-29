@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase/client';
 import {
   archiveProductAction,
+  deleteProductAction,
   createProductAction,
   updateProductAction,
 } from '@/lib/actions';
@@ -41,6 +42,24 @@ export default function ProductsPage() {
       setCreating(true);
     }
   }, [load]);
+
+  const remove = async (p: Product) => {
+    if (
+      !window.confirm(
+        `حذف المنتج «${p.name}» نهائياً؟\n\nهيختفي من الكاشير والمخزون والمنتجات، لكنه يفضل محفوظاً في الفواتير القديمة.`
+      )
+    ) {
+      return;
+    }
+    setError('');
+    try {
+      await deleteProductAction(p.id);
+      setSuccess(`تم حذف ${p.name}`);
+      load();
+    } catch (e) {
+      setError(e instanceof ActionError ? e.message : 'فشل حذف المنتج');
+    }
+  };
 
   const archive = async (p: Product) => {
     setError('');
@@ -138,6 +157,13 @@ export default function ProductsPage() {
                     disabled={p.archived}
                   >
                     {p.archived ? 'مؤرشف' : 'أرشفة'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => remove(p)}
+                    className="w-full rounded-xl border border-red-200 bg-red-50 !py-1.5 text-xs font-bold text-red-700 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-900/30 dark:text-red-300"
+                  >
+                    🗑 حذف
                   </button>
                 </div>
               </div>

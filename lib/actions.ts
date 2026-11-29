@@ -524,6 +524,25 @@ export async function archiveProductAction(productId: string) {
   return { ok: true };
 }
 
+/** حذف منتج (المالك فقط) — حذف ناعم: يختفي من الكاشير والمخزون، ويبقى في الفواتير القديمة */
+export async function deleteProductAction(productId: string) {
+  const id = z.string().uuid('معرّف المنتج غير صحيح').parse(productId);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { error } = await supabaseAdmin
+    .from('products')
+    .update({ deleted_at: new Date().toISOString(), archived: true })
+    .eq('id', id);
+  if (error) throw new ActionError(error.message || 'فشل حذف المنتج');
+
+  await audit(userId, name, 'product_delete', 'products', id, {});
+  revalidatePath('/products');
+  revalidatePath('/inventory');
+  revalidatePath('/cashier');
+  revalidatePath('/purchases');
+  return { ok: true };
+}
+
 /**
  * حذف فاتورة بيع/مرتجع (المالك فقط).
  * الحذف يجري داخل دالة قاعدة البيانات rpc_void_sale: إرجاع المخزون،
