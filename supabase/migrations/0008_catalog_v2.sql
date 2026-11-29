@@ -95,7 +95,7 @@ AS $$
 DECLARE
   v_role text;
 BEGIN
-  SELECT role INTO v_role FROM public.profiles WHERE id = auth.uid();
+  SELECT pr.role INTO v_role FROM public.profiles pr WHERE pr.id = auth.uid();
   IF v_role NOT IN ('seller','owner') THEN
     RAISE EXCEPTION 'غير مصرّح' USING ERRCODE = '42501';
   END IF;

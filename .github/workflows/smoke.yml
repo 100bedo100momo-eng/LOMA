@@ -113,8 +113,10 @@ jobs:
               headers: { apikey: ANON, 'Content-Type': 'application/json', Authorization: `Bearer ${cache['owner@loma.local'] || (cache['owner@loma.local'] = await token('owner@loma.local'))}` },
               body: '{}',
             });
-            const j = await r.json();
+            const raw = await r.text();
+            let j; try { j = JSON.parse(raw); } catch { j = null; }
             const rows = Array.isArray(j) ? j : [];
+            if (!Array.isArray(j)) console.log('body:', raw.slice(0, 300));
             console.log('HTTP', r.status, '| items:', rows.length,
               '| first3:', rows.slice(0, 3).map((x) => x.name).join(' / '),
               '| with_image:', rows.filter((x) => x.image_url).length);
