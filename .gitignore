@@ -29,3 +29,5 @@ next-env.d.ts
 
 # صور بحث وسيطة
 image-search/
+# بيانات داخلية (تكاليف) — لا تُرفع
+scripts/local/

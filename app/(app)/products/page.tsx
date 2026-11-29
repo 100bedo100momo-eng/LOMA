@@ -25,7 +25,7 @@ export default function ProductsPage() {
     const [p, u] = await Promise.all([
       supabase
         .from('products')
-        .select('id, name, description, unit, price_sell, price_cost, stock, min_order, image_url, archived, archived_at')
+        .select('id, name, description, unit, price_sell, price_cost, stock, min_order, image_url, image_alt, archived, archived_at')
         .is('deleted_at', null)
         .order('name', { ascending: true }),
       supabase.from('purchase_units').select('id, name, factor'),
@@ -112,6 +112,7 @@ export default function ProductsPage() {
               <ProductImage
                 src={p.image_url}
                 name={p.name}
+                alt={(p as unknown as { image_alt?: string | null }).image_alt || p.name}
                 className="aspect-square w-full bg-olive-50 object-cover"
               />
               <div className="flex flex-col gap-1.5 p-3">

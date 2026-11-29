@@ -117,16 +117,19 @@ export function SubmitButton({
 export function ProductImage({
   src,
   name,
+  alt,
   className = '',
 }: {
   src: string | null;
   name: string;
+  /** نص بديل عربي وصفي (fallback: اسم المنتج) */
+  alt?: string;
   className?: string;
 }) {
   if (src) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
-      <img src={src} alt={name} className={className} loading="lazy" />
+      <img src={src} alt={alt || name} className={className} loading="lazy" />
     );
   }
   return (
