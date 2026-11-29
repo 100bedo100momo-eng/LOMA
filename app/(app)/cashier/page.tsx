@@ -478,45 +478,79 @@ export default function CashierPage() {
         <div className="flex flex-col gap-3">
           {step === 'pick' && (
             <>
-              <input
-                className="input"
-                placeholder="بحث بالاسم أو الباركود…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              <p className="text-xs text-olive-500 dark:text-olive-400">
-                كل المنتجات ({filtered.length}) — دوس على الصنف عشان تكتب الكمية
-              </p>
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
-                {filtered.map((p) => (
+              {/* شريط البحث — يفضل ظاهر أثناء تمرير الأصناف */}
+              <div className="sticky top-[60px] z-10 -mx-1 flex items-center gap-2 bg-[color:var(--background)]/95 px-1 py-1 backdrop-blur lg:top-2">
+                <input
+                  className="input"
+                  placeholder="بحث بالاسم أو الباركود…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  aria-label="بحث في الأصناف"
+                />
+                {search && (
                   <button
-                    key={p.id}
                     type="button"
-                    onClick={() => pickProduct(p)}
-                    className="card group flex flex-col overflow-hidden p-0 text-right transition hover:-translate-y-0.5 hover:shadow-md"
+                    onClick={() => setSearch('')}
+                    className="btn-secondary shrink-0 !px-3 !py-2 text-xs"
                   >
-                    <ProductImage
-                      src={p.image_url}
-                      name={p.name}
-                      className="aspect-square w-full bg-olive-50 object-cover"
-                    />
-                    <div className="flex flex-col gap-0.5 p-2">
-                      <span className="text-xs font-bold leading-tight text-olive-800 dark:text-olive-50">
-                        {p.name}
-                      </span>
-                      <span className="text-sm font-extrabold text-olive-600 dark:text-olive-300">
-                        {formatMoney(p.price_sell)}
-                        <span className="text-[10px] font-normal text-olive-400">
-                          {' '}
-                          /{p.unit === 'kg' ? 'كجم' : 'قطعة'}
-                        </span>
-                      </span>
-                      <span className="text-[10px] text-olive-400">
-                        المخزون: {p.unit === 'kg' ? formatWeight(p.stock) : `${p.stock} قطعة`}
-                      </span>
-                    </div>
+                    مسح
                   </button>
-                ))}
+                )}
+              </div>
+
+              <div className="flex items-center justify-between gap-2 text-xs text-olive-500 dark:text-olive-400">
+                <span className="badge-green !bg-olive-100 !text-olive-700 dark:!bg-olive-900/40 dark:!text-olive-200">
+                  كل المنتجات ({filtered.length})
+                </span>
+                <span>دوس على الصنف عشان تكتب الكمية</span>
+              </div>
+
+              {/* شبكة الأصناف — بطاقات موحّدة: الاسم / سعر البيع / المخزون */}
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+                {filtered.map((p) => {
+                  const outOfStock = Number(p.stock) <= 0;
+                  const unitLabel = p.unit === 'kg' ? 'كجم' : 'قطعة';
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => pickProduct(p)}
+                      aria-label={`${p.name} — ${formatMoney(p.price_sell)} / ${unitLabel}`}
+                      className="card group flex flex-col overflow-hidden p-0 text-right transition hover:-translate-y-0.5 hover:border-olive-300 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-olive-500 dark:hover:border-olive-700"
+                    >
+                      <div className="relative">
+                        <ProductImage
+                          src={p.image_url}
+                          name={p.name}
+                          className="aspect-square w-full bg-olive-50 object-cover"
+                        />
+                        <span className="absolute right-2 top-2 rounded-lg bg-white/90 px-1.5 py-0.5 text-[10px] font-bold text-olive-700 shadow-sm backdrop-blur dark:bg-olive-950/80 dark:text-olive-200">
+                          {p.unit === 'kg' ? 'كيلو' : 'قطعة'}
+                        </span>
+                        {outOfStock && (
+                          <span className="absolute inset-x-2 bottom-2 rounded-lg bg-red-600/90 px-2 py-1 text-[10px] font-bold text-white">
+                            نفدت الكمية
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-1 flex-col gap-1 p-2.5">
+                        <span className="line-clamp-2 min-h-[2rem] text-xs font-bold leading-tight text-olive-800 dark:text-olive-50">
+                          {p.name}
+                        </span>
+                        <div className="mt-auto">
+                          <p className="text-[10px] text-olive-400">سعر البيع</p>
+                          <p className="text-sm font-extrabold leading-tight text-olive-600 dark:text-olive-300">
+                            {formatMoney(p.price_sell)}
+                            <span className="text-[10px] font-normal text-olive-400"> /{unitLabel}</span>
+                          </p>
+                        </div>
+                        <p className="border-t border-olive-100 pt-1 text-[10px] text-olive-400 dark:border-olive-900/60">
+                          المخزون: {p.unit === 'kg' ? formatWeight(p.stock) : `${p.stock} قطعة`}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
               {filtered.length === 0 && (
                 <p className="py-8 text-center text-sm text-olive-400">لا توجد أصناف مطابقة للبحث</p>

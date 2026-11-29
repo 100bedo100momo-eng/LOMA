@@ -57,6 +57,11 @@ jobs:
             curl -sS -H "Cookie: $COOKIE" "$SITE/invoices/new" | grep -o 'فاتورة استخراج (بيع)\|فاتورة تحصيل (سداد)\|اختر منتجاً' | sort -u | head -5
             echo "-- cashier flow (منتج → كمية → إنهاء الطلب) --"
             curl -sS -H "Cookie: $COOKIE" "$SITE/cashier" | grep -o 'إنهاء الطلب\|بالسعر\|جرام\|طريقة الإدخال' | sort -u | head -6
+            echo "-- athkar ticker (dashboard) --"
+            curl -sS -H "Cookie: $COOKIE" "$SITE/dashboard" | grep -o 'athkar-track' | head -1
+            curl -sS -H "Cookie: $COOKIE" "$SITE/dashboard" | grep -o 'سُبْحَانَ اللهِ' | head -1
+            echo "-- cashier structure (search + how-to hint) --"
+            curl -sS -H "Cookie: $COOKIE" "$SITE/cashier" | grep -o 'دوس على الصنف عشان تكتب الكمية\|athkar-track' | sort -u | head -3
             echo "-- owner product delete button --"
             curl -sS -H "Cookie: $COOKIE" "$SITE/products" | grep -o 'حذف المنتج\|🗑 حذف\|أرشفة' | sort -u | head -4
             echo "-- water cursor markup --"

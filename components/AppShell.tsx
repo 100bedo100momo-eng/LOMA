@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase/client';
 import { NotificationBell } from '@/components/NotificationBell';
 import { QuickActions } from '@/components/QuickActions';
+import { AthkarTicker } from '@/components/AthkarTicker';
 import type { Role } from '@/lib/types';
 import { canOpenPath, type FeatureFlags, type PermissionMap } from '@/lib/permissions';
 
@@ -289,6 +290,9 @@ export function AppShell({ role, fullName, permissions, features, children }: Ap
           </div>
         </div>
       </header>
+
+      {/* شريط الأذكار — ثابت أعلى المحتوى، لا يظهر في الطباعة */}
+      <AthkarTicker />
 
       <div className="app-page mx-auto flex w-full max-w-7xl flex-1 gap-5 px-4 py-5 pb-24 lg:pb-5">
         {/* الشريط الجانبي (desktop) */}
