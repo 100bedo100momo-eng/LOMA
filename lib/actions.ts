@@ -511,17 +511,97 @@ export async function createProductAction(input: unknown) {
   return { ok: true, id: data.id };
 }
 
-/** أرشفة منتج (المالك) */
+/** أرشفة منتج (المالك) — يختفي من الكاشير لكن يبقى في سجلات الفواتير */
 export async function archiveProductAction(productId: string) {
   const { userId, name } = await checkRole(['owner']);
   const { error } = await supabaseAdmin
     .from('products')
     .update({ archived: true })
-    .eq('id', productId);
+    .eq('id', productId)
+    .is('deleted_at', null);
   if (error) throw new ActionError(error.message || 'فشل أرشفة المنتج');
   await audit(userId, name, 'product_archive', 'products', productId, {});
   revalidatePath('/products');
+  revalidatePath('/cashier');
+  revalidatePath('/inventory');
+  revalidatePath('/orders');
   return { ok: true };
+}
+
+/** إرجاع منتج مؤرشف للتداول (المالك) */
+export async function unarchiveProductAction(productId: string) {
+  const { userId, name } = await checkRole(['owner']);
+  const { error } = await supabaseAdmin
+    .from('products')
+    .update({ archived: false })
+    .eq('id', productId)
+    .is('deleted_at', null);
+  if (error) throw new ActionError(error.message || 'فشل إرجاع المنتج');
+  await audit(userId, name, 'product_unarchive', 'products', productId, {});
+  revalidatePath('/products');
+  revalidatePath('/cashier');
+  revalidatePath('/inventory');
+  revalidatePath('/orders');
+  return { ok: true };
+}
+
+/**
+ * حذف منتج حذفاً نهائياً (المالك).
+ * إن كان الصنف مستخدماً في فواتير/مشتريات سابقة فلا يصح حذفه (يفسد السجلات) —
+ * في هذه الحالة يُؤرشف تلقائياً ويظهر سبب ذلك للمالك.
+ */
+export async function deleteProductAction(productId: string) {
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data: product, error: fetchError } = await supabaseAdmin
+    .from('products')
+    .select('id, name')
+    .eq('id', productId)
+    .maybeSingle();
+  if (fetchError) throw new ActionError(fetchError.message || 'المنتج غير موجود');
+  if (!product) throw new ActionError('المنتج غير موجود');
+
+  const [salesCount, purchasesCount] = await Promise.all([
+    supabaseAdmin.from('sale_items').select('id', { count: 'exact', head: true }).eq('product_id', productId),
+    supabaseAdmin.from('purchase_items').select('id', { count: 'exact', head: true }).eq('product_id', productId),
+  ]);
+
+  const used = (salesCount.count ?? 0) + (purchasesCount.count ?? 0) > 0;
+
+  if (used) {
+    const { error } = await supabaseAdmin
+      .from('products')
+      .update({ archived: true })
+      .eq('id', productId)
+      .is('deleted_at', null);
+    if (error) throw new ActionError(error.message || 'فشل حذف المنتج');
+    await audit(userId, name, 'product_delete_archived', 'products', productId, {
+      name: product.name,
+      reason: 'used_in_invoices',
+    });
+    revalidatePath('/products');
+    revalidatePath('/cashier');
+    revalidatePath('/inventory');
+    return {
+      ok: true,
+      hard: false,
+      message: `الصنف «${product.name}» مستخدم في فواتير سابقة فتم أرشفته وإخفاؤه من الكاشير.`,
+    };
+  }
+
+  // إزالة المكوّنات والحركات المرتبطة (غير المالية) ثم الحذف النهائي
+  await supabaseAdmin.from('recipes').delete().eq('product_id', productId);
+  await supabaseAdmin.from('stock_movements').delete().eq('product_id', productId);
+  await supabaseAdmin.from('batches').delete().eq('product_id', productId);
+
+  const { error } = await supabaseAdmin.from('products').delete().eq('id', productId);
+  if (error) throw new ActionError(error.message || 'فشل حذف المنتج');
+
+  await audit(userId, name, 'product_delete', 'products', productId, { name: product.name });
+  revalidatePath('/products');
+  revalidatePath('/cashier');
+  revalidatePath('/inventory');
+  return { ok: true, hard: true, message: `تم حذف «${product.name}» نهائياً` };
 }
 
 /**

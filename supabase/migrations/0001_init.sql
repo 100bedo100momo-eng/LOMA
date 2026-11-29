@@ -562,7 +562,8 @@ AS $$
 DECLARE
   v_role text;
 BEGIN
-  SELECT role INTO v_role FROM public.profiles WHERE id = auth.uid();
+  -- مرجع الأعمدة مؤهَّل بـ pr حتى لا يتعارض مع عمود id في RETURNS TABLE
+  SELECT pr.role INTO v_role FROM public.profiles pr WHERE pr.id = auth.uid();
   IF v_role NOT IN ('seller','owner') THEN
     RAISE EXCEPTION 'غير مصرّح' USING ERRCODE = '42501';
   END IF;
@@ -584,7 +585,8 @@ AS $$
 DECLARE
   v_role text;
 BEGIN
-  SELECT role INTO v_role FROM public.profiles WHERE id = auth.uid();
+  -- مرجع الأعمدة مؤهَّل بـ pr حتى لا يتعارض مع عمود id في RETURNS TABLE
+  SELECT pr.role INTO v_role FROM public.profiles pr WHERE pr.id = auth.uid();
   IF v_role NOT IN ('storekeeper','owner') THEN
     RAISE EXCEPTION 'غير مصرّح' USING ERRCODE = '42501';
   END IF;
@@ -1266,7 +1268,8 @@ DECLARE
   v_role text;
   v_row jsonb;
 BEGIN
-  SELECT role INTO v_role FROM public.profiles WHERE id = auth.uid();
+  -- مرجع الأعمدة مؤهَّل بـ pr حتى لا يتعارض مع عمود id في RETURNS TABLE
+  SELECT pr.role INTO v_role FROM public.profiles pr WHERE pr.id = auth.uid();
   IF v_role NOT IN ('owner', 'seller') THEN
     RAISE EXCEPTION 'غير مصرّح' USING ERRCODE = '42501';
   END IF;
@@ -1495,3 +1498,27 @@ $$;
 -- إتمام: منح صلاحيات تنفيذ الـ RPCs
 -- ============================================================================
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated;
+
+-- ============================================================================
+-- تحقّق نهائي: أي دالة RETURNS TABLE فيها عمود اسمه id يجب أن تؤهّل كل إشارة
+-- إلى عمود id في جسمها (وإلا يفشل الاستدعاء بخطأ 42702 ambiguous column).
+--   كانت rpc_pos_products (شاشة الكاشير) وrpc_inventory_products (المخزون)
+--   تفشل لهذا السبب فتظهر الشاشة بلا أي أصناف.
+-- ============================================================================
+DO $$
+DECLARE
+  v_rec record;
+BEGIN
+  FOR v_rec IN
+    SELECT p.oid::regprocedure AS sig
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND p.prokind = 'f'
+      AND 'id' = ANY (p.proargnames)
+      AND pg_get_functiondef(p.oid) ~* '(?<![\w.])id\s*=\s*auth\.uid\(\)'
+  LOOP
+    RAISE EXCEPTION 'دالة % فيها تعارض على عمود id — أهّل الأعمدة', v_rec.sig;
+  END LOOP;
+END;
+$$;

@@ -26,11 +26,17 @@ export default function PurchasesPage() {
   const load = useCallback(async () => {
     const [p, u, s] = await Promise.all([
       supabase.from('products').select('id, name, unit').is('deleted_at', null).eq('archived', false).order('name'),
-      supabase.from('purchase_units').select('id, name, factor'),
-      supabase.from('suppliers').select('id, name, phone').eq('active', true).order('name'),
+      supabase.from('purchase_units').select('id, name, ratio'),
+      supabase.from('suppliers').select('id, name, phone').is('deleted_at', null).order('name'),
     ]);
     setProducts((p.data ?? []) as Product[]);
-    setUnits((u.data ?? []) as PurchaseUnit[]);
+    setUnits(
+      ((u.data ?? []) as unknown as { id: string; name: string; ratio: number }[]).map((row) => ({
+        id: row.id,
+        name: row.name,
+        factor: row.ratio,
+      }))
+    );
     setSuppliers((s.data ?? []) as Supplier[]);
   }, []);
 

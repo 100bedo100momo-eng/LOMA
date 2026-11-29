@@ -44,6 +44,7 @@ type PaymentMethod = (typeof PAYMENT_METHODS)[number]['id'];
 
 export default function CashierPage() {
   const [products, setProducts] = useState<PosProduct[]>([]);
+  const [loadedAt, setLoadedAt] = useState<Date | null>(null);
   const [search, setSearch] = useState('');
   const [cart, setCart] = useState<CartLine[]>([]);
   const [discountType, setDiscountType] = useState<'none' | 'percent' | 'amount'>('none');
@@ -76,10 +77,16 @@ export default function CashierPage() {
   const loadProducts = useCallback(async () => {
     const { data, error } = await supabase.rpc('rpc_pos_products');
     if (error) {
-      setError('فشل تحميل الأصناف');
+      // نُظهر سبب الخطأ الحقيقي بدل رسالة عامة حتى يسهل تشخيص المشكلة
+      setError(`فشل تحميل الأصناف: ${error.message}`);
       return;
     }
-    setProducts(data as PosProduct[]);
+    const rows = (data ?? []) as PosProduct[];
+    setProducts(rows);
+    setLoadedAt(new Date());
+    if (rows.length === 0) {
+      setError('لا توجد أصناف متاحة للبيع — اطلب من المالك إضافة منتجات أو إرجاعها للتداول');
+    }
   }, []);
 
   const loadShift = useCallback(async () => {
@@ -95,6 +102,24 @@ export default function CashierPage() {
   useEffect(() => {
     loadProducts();
     loadShift();
+    // لو رجع الكاشير للتاب بعد إضافة/حذف منتجات من المالك، نحدّث فوراً
+    const onFocus = () => {
+      if (document.visibilityState === 'hidden') return;
+      loadProducts();
+      loadShift();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    // تحديث تلقائي حتى تظهر منتجات المالك الجديدة بدون إعادة تحميل الصفحة
+    const timer = setInterval(() => {
+      loadProducts();
+      loadShift();
+    }, 60_000);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
   }, [loadProducts, loadShift]);
 
   // البحث الفوري
@@ -363,7 +388,22 @@ export default function CashierPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
+            <button
+              type="button"
+              onClick={() => {
+                setError('');
+                loadProducts();
+              }}
+              className="btn-secondary shrink-0 !py-1.5 text-xs"
+            >
+              تحديث
+            </button>
           </div>
+          {loadedAt && (
+            <p className="text-[11px] text-olive-400">
+              عدد الأصناف: {products.length} — آخر تحديث {loadedAt.toLocaleTimeString('ar-EG')}
+            </p>
+          )}
 
           <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-6">
             {filtered.map((p) => (

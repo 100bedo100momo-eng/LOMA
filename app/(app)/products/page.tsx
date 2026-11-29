@@ -5,6 +5,8 @@ import { supabase } from '@/lib/supabase/client';
 import {
   archiveProductAction,
   createProductAction,
+  deleteProductAction,
+  unarchiveProductAction,
   updateProductAction,
 } from '@/lib/actions';
 import { ActionError } from '@/lib/errors';
@@ -24,14 +26,21 @@ export default function ProductsPage() {
     const [p, u] = await Promise.all([
       supabase
         .from('products')
-        .select('id, name, description, unit, price_sell, price_cost, stock, min_order, image_url, archived, archived_at')
+        .select('id, name, description, unit, price_sell, price_cost, stock, min_order, image_url, archived')
         .is('deleted_at', null)
         .order('name', { ascending: true }),
-      supabase.from('purchase_units').select('id, name, factor'),
+      // عمود التحويل في القاعدة اسمه ratio (كجم لكل وحدة شراء)
+      supabase.from('purchase_units').select('id, name, ratio'),
     ]);
     if (p.error) setError(p.error.message);
     setProducts((p.data ?? []) as unknown as Product[]);
-    setUnits((u.data ?? []) as unknown as PurchaseUnit[]);
+    setUnits(
+      ((u.data ?? []) as unknown as { id: string; name: string; ratio: number }[]).map((row) => ({
+        id: row.id,
+        name: row.name,
+        factor: row.ratio,
+      }))
+    );
   }, []);
 
   useEffect(() => {
@@ -50,6 +59,35 @@ export default function ProductsPage() {
       load();
     } catch (e) {
       setError(e instanceof ActionError ? e.message : 'فشل الأرشفة');
+    }
+  };
+
+  const restore = async (p: Product) => {
+    setError('');
+    try {
+      await unarchiveProductAction(p.id);
+      setSuccess(`تم إرجاع ${p.name} للتداول`);
+      load();
+    } catch (e) {
+      setError(e instanceof ActionError ? e.message : 'فشل الإرجاع');
+    }
+  };
+
+  const remove = async (p: Product) => {
+    const confirmed =
+      typeof window === 'undefined' ||
+      window.confirm(
+        `حذف «${p.name}»؟\nلو الصنف مستخدم في فواتير سابقة هيتأرشف ويتخفى من الكاشير بدل الحذف.`
+      );
+    if (!confirmed) return;
+    setError('');
+    setSuccess('');
+    try {
+      const result = await deleteProductAction(p.id);
+      setSuccess(result?.message || `تم حذف ${p.name}`);
+      load();
+    } catch (e) {
+      setError(e instanceof ActionError ? e.message : 'فشل الحذف');
     }
   };
 
@@ -123,7 +161,7 @@ export default function ProductsPage() {
                     حد الطلب: <span className="font-bold">{formatWeight(p.min_order)}</span>
                   </span>
                 </div>
-                <div className="mt-1 flex gap-1.5">
+                <div className="mt-1 flex flex-col gap-1.5">
                   <button
                     type="button"
                     onClick={() => setEditing(p)}
@@ -131,14 +169,32 @@ export default function ProductsPage() {
                   >
                     تعديل
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => archive(p)}
-                    className="btn-danger w-full !py-1.5 text-xs"
-                    disabled={p.archived}
-                  >
-                    {p.archived ? 'مؤرشف' : 'أرشفة'}
-                  </button>
+                  <div className="flex gap-1.5">
+                    {p.archived ? (
+                      <button
+                        type="button"
+                        onClick={() => restore(p)}
+                        className="btn-secondary w-full !py-1.5 text-xs"
+                      >
+                        إرجاع للتداول
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => archive(p)}
+                        className="btn-secondary w-full !py-1.5 text-xs"
+                      >
+                        أرشفة
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => remove(p)}
+                      className="btn-danger w-full !py-1.5 text-xs"
+                    >
+                      حذف
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>

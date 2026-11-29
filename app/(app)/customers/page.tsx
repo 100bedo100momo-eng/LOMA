@@ -23,10 +23,15 @@ export default function CustomersPage() {
   const load = useCallback(async () => {
     const { data, error } = await supabase
       .from('customers')
-      .select('id, name, phone, credit_balance')
+      .select('id, name, phone, balance')
+      .is('deleted_at', null)
       .order('created_at', { ascending: false });
     if (error) setError(error.message);
-    setCustomers((data ?? []) as never);
+    setCustomers(
+      ((data ?? []) as unknown as { id: string; name: string; phone: string | null; balance: number }[]).map(
+        (c) => ({ id: c.id, name: c.name, phone: c.phone || '—', credit_balance: c.balance })
+      )
+    );
   }, []);
 
   useEffect(() => {

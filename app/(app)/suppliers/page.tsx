@@ -6,33 +6,42 @@ import { formatMoney } from '@/lib/format';
 export default async function SuppliersPage() {
   await requirePermission('suppliers');
 
+  // أعمدة الجدول: name / phone / address / notes / archived (لا يوجد active أو note)
   const { data: suppliers } = await supabaseServer
     .from('suppliers')
-    .select('id, name, phone, address, active, note')
-    .eq('active', true)
+    .select('id, name, phone, address, notes, archived')
+    .is('deleted_at', null)
     .order('name');
 
   const supplierList = suppliers ?? [];
 
-  // كشف حساب لكل مورد
-  interface StatementRow {
-    invoice_no: string | null;
-    amount: number;
-    paid: number;
-    created_at: string;
+  // rpc_supplier_statement ترجع صفًا واحدًا بإجمالي المشتريات والمدفوع والرصيد
+  interface SupplierSummary {
+    total_purchases: number;
+    total_paid: number;
+    balance: number;
+    purchase_count: number;
   }
   const statements: Array<{
     id: string;
     name: string;
     phone: string | null;
     address: string | null;
-    active: boolean;
-    note: string | null;
-    statement: StatementRow[];
+    notes: string | null;
+    summary: SupplierSummary;
   }> = await Promise.all(
     supplierList.map(async (s) => {
       const { data } = await supabaseServer.rpc('rpc_supplier_statement', { p_supplier_id: s.id });
-      return { ...s, statement: (data ?? []) as unknown as StatementRow[] };
+      const row = (Array.isArray(data) ? data[0] : data) as Partial<SupplierSummary> | null;
+      return {
+        ...s,
+        summary: {
+          total_purchases: Number(row?.total_purchases ?? 0),
+          total_paid: Number(row?.total_paid ?? 0),
+          balance: Number(row?.balance ?? 0),
+          purchase_count: Number(row?.purchase_count ?? 0),
+        },
+      };
     })
   );
 
@@ -44,49 +53,39 @@ export default async function SuppliersPage() {
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
-        {statements.map((s) => {
-          const totalIn = (s.statement as { amount: number }[]).reduce((a, r) => a + r.amount, 0);
-          return (
-            <div key={s.id} className="card p-5">
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-base font-bold text-olive-800 dark:text-olive-50">{s.name}</h2>
-                <span className="text-xs text-olive-400">{s.phone}</span>
-              </div>
-              {s.address && (
-                <p className="mb-3 text-xs text-olive-500 dark:text-olive-400">{s.address}</p>
-              )}
-
-              {s.statement.length === 0 ? (
-                <p className="text-sm text-olive-400">لا توجد مشتريات مسجّلة لهذا المورد</p>
-              ) : (
-                <>
-                  <ul className="flex flex-col gap-1.5">
-                    {s.statement.map((row, i) => {
-                      const r = row;
-                      return (
-                        <li key={i} className="flex items-center justify-between rounded-lg bg-olive-50 px-3 py-1.5 text-sm dark:bg-olive-900/30">
-                          <span className="text-olive-600 dark:text-olive-300">
-                            {r.invoice_no || 'شراء'}
-                            <br />
-                            <span className="text-[10px] text-olive-400">{new Date(r.created_at).toLocaleDateString('ar-EG')}</span>
-                          </span>
-                          <span className="font-bold text-olive-700 dark:text-olive-200">{formatMoney(r.amount)}</span>
-                          <span className="text-xs text-green-600">
-                            تم دفع: {formatMoney(r.paid)}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  <div className="mt-3 flex items-center justify-between border-t border-olive-200 pt-2 dark:border-olive-800">
-                    <span className="font-bold text-olive-700 dark:text-olive-200">إجمالي المشتريات</span>
-                    <span className="font-extrabold text-olive-700 dark:text-olive-200">{formatMoney(totalIn)}</span>
-                  </div>
-                </>
-              )}
+        {statements.map((s) => (
+          <div key={s.id} className="card p-5">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-base font-bold text-olive-800 dark:text-olive-50">{s.name}</h2>
+              <span className="text-xs text-olive-400">{s.phone || '—'}</span>
             </div>
-          );
-        })}
+            {s.address && (
+              <p className="mb-3 text-xs text-olive-500 dark:text-olive-400">{s.address}</p>
+            )}
+
+            {s.summary.purchase_count === 0 ? (
+              <p className="text-sm text-olive-400">لا توجد مشتريات مسجّلة لهذا المورد</p>
+            ) : (
+              <div className="grid grid-cols-3 gap-2">
+                <div className="rounded-lg bg-olive-50 p-2 dark:bg-olive-900/30">
+                  <p className="text-[10px] text-olive-400">إجمالي المشتريات</p>
+                  <p className="text-sm font-bold text-olive-700 dark:text-olive-200">
+                    {formatMoney(s.summary.total_purchases)}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-olive-50 p-2 dark:bg-olive-900/30">
+                  <p className="text-[10px] text-olive-400">المدفوع</p>
+                  <p className="text-sm font-bold text-green-600">{formatMoney(s.summary.total_paid)}</p>
+                </div>
+                <div className="rounded-lg bg-olive-50 p-2 dark:bg-olive-900/30">
+                  <p className="text-[10px] text-olive-400">المتبقي</p>
+                  <p className="text-sm font-bold text-amber-600">{formatMoney(s.summary.balance)}</p>
+                </div>
+              </div>
+            )}
+            <p className="mt-3 text-xs text-olive-400">عدد فواتير الشراء: {s.summary.purchase_count}</p>
+          </div>
+        ))}
       </div>
 
       {supplierList.length === 0 && (
