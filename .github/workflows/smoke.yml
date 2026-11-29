@@ -23,6 +23,10 @@ jobs:
             printf '%-42s ' "$img"
             curl -sS -o /dev/null -w 'status=%{http_code} bytes=%{size_download}\n' "$SITE$img"
           done
+          echo "== athkar css (from /login bundle) =="
+          CSS=$(curl -sS "$SITE/login" | grep -o '/_next/static/css/[^" ]*\.css' | head -1)
+          echo "css file: ${CSS:-NOT_FOUND}"
+          [ -n "$CSS" ] && curl -sS "$SITE$CSS" | tr '}' '\n' | grep -o 'athkar-duration:260s\|athkar-scroll' | sort -u
           echo "== anonymous =="
           for p in / /login /dashboard; do
             printf '%s -> ' "$p"
