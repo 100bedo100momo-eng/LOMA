@@ -19,7 +19,7 @@ jobs:
           echo "== mobile nav markup (login page) =="
           curl -sS "$SITE/login" | grep -o 'no-scrollbar' | head -1 || echo "no mobile-bar (expected on /login)"
           echo "== catalog images =="
-          for img in /products/v2/olives-kalamata.jpg /products/v2/torshi-kebir.jpg /products/v2/jalapeno-red.jpg; do
+          for img in /products/v2/olives-kalamata.jpg /products/v2/lemon-saffron.jpg /products/v2/harissa.jpg /products/v2/fig-jam.jpg /products/v2/halawa-pistachio.jpg; do
             printf '%-42s ' "$img"
             curl -sS -o /dev/null -w 'status=%{http_code} bytes=%{size_download}\n' "$SITE$img"
           done
