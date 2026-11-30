@@ -1,0 +1,628 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: #f8faf5;
+  --foreground: #1c2417;
+}
+
+.dark {
+  --background: #141a10;
+  --foreground: #eef2e6;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-feature-settings: 'ss01', 'cv01', 'cv02';
+  -webkit-font-smoothing: antialiased;
+  /* منع التمرير الأفقي غير المقصود على الموبايل (لا يكسر sticky) */
+  overflow-x: clip;
+}
+
+/* شريط سفلي للموبايل: سحب أفقي بدون إظهار شريط التمرير */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* استجابة أفضل للمس على الموبايل */
+@media (hover: none) and (pointer: coarse) {
+  a,
+  button,
+  [role='button'] {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* ===== مكونات مشتركة ===== */
+@layer components {
+  .card {
+    @apply rounded-2xl border border-olive-200/60 bg-white shadow-sm dark:border-olive-900/60 dark:bg-olive-950/40;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-olive-500 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-olive-950 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply btn bg-olive-600 text-white hover:bg-olive-700 active:bg-olive-800;
+  }
+
+  .btn-secondary {
+    @apply btn border border-olive-300 bg-olive-50 text-olive-800 hover:bg-olive-100 dark:border-olive-800 dark:bg-olive-900/50 dark:text-olive-100 dark:hover:bg-olive-900;
+  }
+
+  .btn-danger {
+    @apply btn bg-red-600 text-white hover:bg-red-700;
+  }
+
+  .btn-ghost {
+    @apply btn text-olive-700 hover:bg-olive-100 dark:text-olive-200 dark:hover:bg-olive-900/50;
+  }
+
+  .input {
+    @apply w-full rounded-xl border border-olive-300 bg-white px-3.5 py-2.5 text-sm outline-none transition focus:border-olive-500 focus:ring-2 focus:ring-olive-500/30 dark:border-olive-800 dark:bg-olive-950/60 dark:text-olive-50;
+  }
+
+  .label {
+    @apply mb-1.5 block text-sm font-medium text-olive-800 dark:text-olive-100;
+  }
+
+  .badge {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold;
+  }
+
+  .badge-green {
+    @apply badge bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300;
+  }
+
+  .badge-yellow {
+    @apply badge bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300;
+  }
+
+  .badge-red {
+    @apply badge bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300;
+  }
+}
+
+/* ===== فاتورة A4 (حجم الفاتورة الطبيعي 210×297 مم) ===== */
+.invoice-sheet {
+  width: 186mm;
+  max-width: 100%;
+  margin: 0 auto;
+  background: #ffffff;
+  color: #111827;
+  padding: 8mm;
+  border-radius: 14px;
+  box-shadow: 0 8px 30px rgba(22, 34, 12, 0.12);
+  font-size: 12px;
+  line-height: 1.7;
+  direction: rtl;
+  position: relative;
+}
+
+.invoice-sheet .inv-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 2px solid #364e20;
+  padding-bottom: 8px;
+}
+
+.invoice-sheet .inv-store {
+  font-size: 26px;
+  font-weight: 800;
+  color: #364e20;
+  line-height: 1.2;
+}
+
+.invoice-sheet .inv-store-sub {
+  font-size: 11px;
+  color: #4b5563;
+}
+
+.invoice-sheet .inv-head-meta {
+  text-align: left;
+  font-size: 11px;
+  color: #374151;
+}
+
+.invoice-sheet .inv-kind {
+  display: inline-block;
+  background: #e9f2dc;
+  color: #364e20;
+  border-radius: 999px;
+  padding: 2px 12px;
+  font-weight: 700;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+.invoice-sheet .inv-no {
+  font-weight: 700;
+  font-size: 13px;
+  color: #16220c;
+}
+
+.invoice-sheet .inv-parties {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 10px 0;
+  padding: 8px;
+  background: #f6f9f0;
+  border: 1px solid #d3e4b8;
+  border-radius: 8px;
+}
+
+.invoice-sheet .inv-party {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.invoice-sheet .inv-label {
+  font-size: 10px;
+  color: #6b7280;
+}
+
+.invoice-sheet .inv-value {
+  font-size: 12px;
+  font-weight: 600;
+  color: #111827;
+}
+
+.invoice-sheet .inv-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.invoice-sheet .inv-table th {
+  background: #364e20;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 11px;
+  padding: 6px 6px;
+  text-align: right;
+  border: 1px solid #364e20;
+}
+
+.invoice-sheet .inv-table td {
+  padding: 5px 6px;
+  border: 1px solid #d1d5db;
+  text-align: right;
+}
+
+.invoice-sheet .inv-table tbody tr:nth-child(even) td {
+  background: #fafcf7;
+}
+
+.invoice-sheet .inv-center {
+  text-align: center !important;
+}
+
+.invoice-sheet .inv-strong {
+  font-weight: 700;
+}
+
+.invoice-sheet .inv-muted {
+  color: #6b7280;
+}
+
+.invoice-sheet .inv-foot-wrap {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 10px;
+}
+
+.invoice-sheet .inv-notes {
+  flex: 1;
+  font-size: 11px;
+  color: #374151;
+}
+
+.invoice-sheet .inv-totals {
+  width: 70mm;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.invoice-sheet .inv-totals td {
+  padding: 4px 8px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.invoice-sheet .inv-totals td:last-child {
+  text-align: left;
+  font-weight: 600;
+}
+
+.invoice-sheet .inv-totals .inv-total-row td {
+  background: #e9f2dc;
+  font-size: 14px;
+  font-weight: 800;
+  color: #16220c;
+  border-bottom: none;
+}
+
+.invoice-sheet .inv-footer {
+  margin-top: 14px;
+  border-top: 1px dashed #9ca3af;
+  padding-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: #374151;
+}
+
+.invoice-sheet .inv-thanks {
+  width: 100%;
+  text-align: center;
+  color: #6b7280;
+  margin-top: 6px;
+  font-size: 11px;
+}
+
+.invoice-sheet .inv-voided {
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(-18deg);
+  font-size: 60px;
+  font-weight: 800;
+  color: rgba(220, 38, 38, 0.18);
+  border: 6px solid rgba(220, 38, 38, 0.18);
+  border-radius: 16px;
+  padding: 4px 24px;
+  pointer-events: none;
+}
+
+/* عرض الفاتورة على الموبايل: تتقلّص لتناسب الشاشة (الطباعة تبقى A4) */
+@media screen and (max-width: 768px) {
+  .invoice-sheet {
+    width: 100%;
+    padding: 14px;
+    font-size: 11px;
+  }
+
+  .invoice-sheet .inv-store {
+    font-size: 20px;
+  }
+
+  .invoice-sheet .inv-parties {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .invoice-sheet .inv-foot-wrap {
+    flex-direction: column;
+  }
+
+  .invoice-sheet .inv-totals {
+    width: 100%;
+  }
+
+  .invoice-sheet .inv-table th,
+  .invoice-sheet .inv-table td {
+    padding: 4px 3px;
+    font-size: 10px;
+  }
+
+  .invoice-sheet .inv-voided {
+    font-size: 34px;
+  }
+}
+
+/* ===== تنسيق طباعة الإيصال (٨٠ مم) ===== */
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 4mm;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .receipt-print,
+  .receipt-print * {
+    visibility: visible !important;
+  }
+
+  .receipt-print {
+    position: absolute;
+    inset: 0;
+    left: 0;
+    top: 0;
+    width: 72mm;
+    margin: 0;
+    color: #000;
+    background: #fff;
+    font-size: 11px;
+    line-height: 1.5;
+  }
+
+  .receipt-print .receipt-title {
+    text-align: center;
+    font-size: 17px;
+    font-weight: 800;
+    margin-bottom: 2px;
+  }
+
+  .receipt-print .receipt-sub {
+    text-align: center;
+    font-size: 10px;
+    color: #444;
+    margin-bottom: 8px;
+    border-bottom: 1px dashed #999;
+    padding-bottom: 6px;
+  }
+
+  .receipt-print .receipt-line {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+  }
+
+  .receipt-print .receipt-section {
+    margin-top: 6px;
+    border-top: 1px dashed #999;
+    padding-top: 4px;
+  }
+
+  .receipt-print .receipt-total {
+    font-weight: 800;
+    font-size: 13px;
+    margin-top: 4px;
+  }
+}
+
+/* ===== أيقونات بسيطة ===== */
+.spinner {
+  @apply inline-block animate-spin rounded-full border-2 border-olive-500 border-t-transparent;
+  width: 1em;
+  height: 1em;
+}
+
+/* ===== طباعة فاتورة A4: الورقة كاملة بعرض الصفحة ===== */
+@media print {
+  .invoice-sheet,
+  .invoice-sheet * {
+    visibility: visible !important;
+  }
+
+  .invoice-sheet {
+    position: static;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border-radius: 0;
+    box-shadow: none;
+    color: #000 !important;
+    background: #fff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .invoice-sheet .inv-table th {
+    background: #364e20 !important;
+    color: #fff !important;
+  }
+
+  .invoice-sheet .inv-parties,
+  .invoice-sheet .inv-totals .inv-total-row td {
+    background: #f1f6e8 !important;
+  }
+
+  .invoice-sheet .inv-table {
+    page-break-inside: auto;
+  }
+
+  .invoice-sheet tr {
+    page-break-inside: avoid;
+    page-break-after: auto;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .app-page {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+    gap: 0 !important;
+  }
+}
+
+/* ===== مؤشر ماوس الماء (قطرة تتبع المؤشر + نقطة كل ٣٠ ثانية) ===== */
+.water-cursor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  filter: drop-shadow(0 2px 5px rgba(29, 118, 201, 0.45));
+  will-change: transform;
+}
+
+.water-cursor svg {
+  display: block;
+  animation: water-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes water-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.14);
+  }
+}
+
+.water-drop {
+  position: fixed;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  border-radius: 55% 55% 50% 50% / 65% 65% 40% 40%;
+  background: radial-gradient(circle at 35% 30%, #eaf9ff, #4aa8ec 60%, #1d76c9);
+  box-shadow: 0 0 10px rgba(74, 168, 236, 0.75);
+  pointer-events: none;
+  z-index: 9998;
+  animation: water-fall 1.3s cubic-bezier(0.35, 0.05, 0.6, 1) forwards;
+}
+
+@keyframes water-fall {
+  0% {
+    transform: translateY(0) scale(0.55);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(2px) scale(1);
+  }
+  85% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(54px) scale(0.45);
+    opacity: 0;
+  }
+}
+
+.water-ripple {
+  position: fixed;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 999px;
+  border: 2px solid rgba(74, 168, 236, 0.75);
+  pointer-events: none;
+  z-index: 9998;
+  opacity: 0;
+  animation: water-ripple 1.15s ease-out 0.35s forwards;
+}
+
+@keyframes water-ripple {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.3);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(5);
+  }
+}
+
+.water-click-ripple {
+  position: fixed;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 999px;
+  border: 2px solid rgba(74, 168, 236, 0.6);
+  pointer-events: none;
+  z-index: 9998;
+  animation: water-click 0.65s ease-out forwards;
+}
+
+@keyframes water-click {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.4);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(3.4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .water-cursor,
+  .water-drop,
+  .water-ripple,
+  .water-click-ripple {
+    display: none !important;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .water-cursor,
+  .water-drop,
+  .water-ripple,
+  .water-click-ripple {
+    display: none !important;
+  }
+}
+
+/* ===== شريط الأذكار المتحرك =====
+   الصفحة RTL، فالمحتوى يبدأ من اليمين ويمتد لليسار؛ لذلك نُزيح المسار
+   إلى اليمين (+50%) فيدخل النص من اليسار ويسير مع اتجاه القراءة.
+   القائمة مكرّرة مرتين، فإزاحة 50% تعيد نفس المشهد بلا قطع.
+   السرعة: 260 ثانية لدورة كاملة = حركة هادئة جدًا (≈ 6 بكسل/ثانية)،
+   وتُضبط من المتغيّر --athkar-duration في مكان واحد. */
+@keyframes athkar-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(50%);
+  }
+}
+
+.athkar-track {
+  animation: athkar-scroll var(--athkar-duration, 260s) linear infinite;
+  animation-timing-function: linear;
+  will-change: transform;
+}
+
+:root {
+  --athkar-duration: 260s;
+}
+
+.athkar-marquee:hover .athkar-track,
+.athkar-marquee:focus-within .athkar-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .athkar-track {
+    animation: none;
+  }
+
+  .athkar-marquee {
+    overflow-x: auto;
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .athkar-marquee::-webkit-scrollbar {
+    display: none;
+  }
+}
