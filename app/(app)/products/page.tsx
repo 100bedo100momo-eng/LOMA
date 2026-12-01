@@ -1,0 +1,302 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { supabase } from '@/lib/supabase/client';
+import {
+  archiveProductAction,
+  deleteProductAction,
+  createProductAction,
+  updateProductAction,
+} from '@/lib/actions';
+import { ActionError } from '@/lib/errors';
+import { Modal, Notice, ProductImage, SubmitButton } from '@/components/ui';
+import { formatMoney, formatWeight, roundMoney, roundWeight } from '@/lib/format';
+import type { Product, PurchaseUnit } from '@/lib/types';
+
+export default function ProductsPage() {
+  const [products, setProducts] = useState<Product[]>([]);
+  const [units, setUnits] = useState<PurchaseUnit[]>([]);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [editing, setEditing] = useState<Product | null>(null);
+  const [creating, setCreating] = useState(false);
+
+  const load = useCallback(async () => {
+    const [p, u] = await Promise.all([
+      supabase
+        .from('products')
+        .select('id, name, description, unit, price_sell, price_cost, stock, min_order, image_url, image_alt, archived, archived_at')
+        .is('deleted_at', null)
+        .order('name', { ascending: true }),
+      supabase.from('purchase_units').select('id, name, factor'),
+    ]);
+    if (p.error) setError(p.error.message);
+    setProducts((p.data ?? []) as unknown as Product[]);
+    setUnits((u.data ?? []) as unknown as PurchaseUnit[]);
+  }, []);
+
+  useEffect(() => {
+    load();
+    // فتح نافذة «منتج جديد» عند الوصول من زر الإجراءات السريعة
+    if (typeof window !== 'undefined' && window.location.search.includes('new=1')) {
+      setCreating(true);
+    }
+  }, [load]);
+
+  const remove = async (p: Product) => {
+    if (
+      !window.confirm(
+        `حذف المنتج «${p.name}» نهائياً؟\n\nهيختفي من الكاشير والمخزون والمنتجات، لكنه يفضل محفوظاً في الفواتير القديمة.`
+      )
+    ) {
+      return;
+    }
+    setError('');
+    try {
+      await deleteProductAction(p.id);
+      setSuccess(`تم حذف ${p.name}`);
+      load();
+    } catch (e) {
+      setError(e instanceof ActionError ? e.message : 'فشل حذف المنتج');
+    }
+  };
+
+  const archive = async (p: Product) => {
+    setError('');
+    try {
+      await archiveProductAction(p.id);
+      setSuccess(`تم أرشفة ${p.name}`);
+      load();
+    } catch (e) {
+      setError(e instanceof ActionError ? e.message : 'فشل الأرشفة');
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold text-olive-800 dark:text-olive-50">المنتجات</h1>
+          <p className="text-sm text-olive-500 dark:text-olive-400">
+            إدارة التسعير والتكلفة والوحدة والتنبيه (شامل الصور)
+          </p>
+        </div>
+        <button type="button" onClick={() => setCreating(true)} className="btn-primary">
+          + منتج جديد
+        </button>
+      </div>
+
+      {error && <Notice type="error">{error}</Notice>}
+      {success && <Notice type="success">{success}</Notice>}
+
+      {/* مقاطع الشراء */}
+      <div className="card p-5">
+        <h2 className="mb-2 text-sm font-bold text-olive-800 dark:text-olive-50">وحدات الشراء (تحويلات)</h2>
+        <div className="flex flex-wrap gap-2">
+          {units.map((u) => (
+            <span
+              key={u.id}
+              className="rounded-xl bg-olive-100 px-3 py-1.5 text-sm font-semibold text-olive-700 dark:bg-olive-900/40 dark:text-olive-200"
+            >
+              {u.name} = {u.factor} كجم
+            </span>
+          ))}
+        </div>
+      </div>
+
+      {/* بطاقات المنتجات */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {products.map((p) => (
+          <div key={p.id} className={`card overflow-hidden ${p.archived ? 'opacity-60' : ''}`}>
+            <div className="flex flex-col">
+              <ProductImage
+                src={p.image_url}
+                name={p.name}
+                alt={(p as unknown as { image_alt?: string | null }).image_alt || p.name}
+                className="aspect-square w-full bg-olive-50 object-cover"
+              />
+              <div className="flex flex-col gap-1.5 p-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-olive-800 dark:text-olive-50">{p.name}</h3>
+                  {p.archived && <span className="badge-red text-[10px]">مؤرشف</span>}
+                </div>
+                <p className="text-xs text-olive-500 dark:text-olive-400">{p.unit === 'kg' ? 'بالكجم' : 'بالقطعة'}</p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div className="rounded-lg bg-olive-50 p-1.5 dark:bg-olive-900/20">
+                    <p className="text-[10px] text-olive-400">سعر البيع</p>
+                    <p className="text-sm font-bold text-olive-700 dark:text-olive-200">
+                      {formatMoney(p.price_sell)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-olive-50 p-1.5 dark:bg-olive-900/20">
+                    <p className="text-[10px] text-olive-400">التكلفة</p>
+                    <p className="text-sm font-bold text-olive-600 dark:text-olive-300">
+                      {formatMoney(p.price_cost)}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-col gap-1 text-xs text-olive-500 dark:text-olive-400">
+                  <span>
+                    المخزون: <span className="font-bold">{formatWeight(p.stock)}</span>
+                  </span>
+                  <span>
+                    حد الطلب: <span className="font-bold">{formatWeight(p.min_order)}</span>
+                  </span>
+                </div>
+                <div className="mt-1 flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setEditing(p)}
+                    className="btn-secondary w-full !py-1.5 text-xs"
+                  >
+                    تعديل
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => archive(p)}
+                    className="btn-danger w-full !py-1.5 text-xs"
+                    disabled={p.archived}
+                  >
+                    {p.archived ? 'مؤرشف' : 'أرشفة'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => remove(p)}
+                    className="w-full rounded-xl border border-red-200 bg-red-50 !py-1.5 text-xs font-bold text-red-700 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-900/30 dark:text-red-300"
+                  >
+                    🗑 حذف
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {products.length === 0 && (
+        <p className="py-8 text-center text-sm text-olive-400">لا توجد منتجات — أضف أول منتج</p>
+      )}
+
+      {(editing || creating) && (
+        <ProductForm
+          product={editing}
+          units={units}
+          onClose={() => {
+            setEditing(null);
+            setCreating(false);
+          }}
+          onSaved={() => {
+            setEditing(null);
+            setCreating(false);
+            load();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** نموذج إنشاء/تعديل المنتج */
+function ProductForm({
+  product,
+  units,
+  onClose,
+  onSaved,
+}: {
+  product: Product | null;
+  units: PurchaseUnit[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [name, setName] = useState(product?.name ?? '');
+  const [description, setDescription] = useState(product?.description ?? '');
+  const [unit, setUnit] = useState<'kg' | 'piece'>(product?.unit ?? 'kg');
+  const [priceSell, setPriceSell] = useState(product ? String(product.price_sell) : '');
+  const [priceCost, setPriceCost] = useState(product ? String(product.price_cost) : '');
+  const [minOrder, setMinOrder] = useState(product ? String(product.min_order) : '');
+  const [imageUrl, setImageUrl] = useState(product?.image_url ?? '');
+  const [error, setError] = useState('');
+
+  const submit = async () => {
+    setError('');
+    try {
+      if (product) {
+        await updateProductAction({
+          product_id: product.id,
+          name,
+          description: description || null,
+          unit,
+          price_sell: roundMoney(parseFloat(priceSell) || 0),
+          price_cost: roundMoney(parseFloat(priceCost) || 0),
+          min_order: roundWeight(parseFloat(minOrder) || 0),
+          image_url: imageUrl || null,
+        });
+      } else {
+        await createProductAction({
+          name,
+          description: description || null,
+          unit,
+          price_sell: roundMoney(parseFloat(priceSell) || 0),
+          price_cost: roundMoney(parseFloat(priceCost) || 0),
+          min_order: roundWeight(parseFloat(minOrder) || 0),
+          image_url: imageUrl || null,
+        });
+      }
+      onSaved();
+    } catch (e) {
+      setError(e instanceof ActionError ? e.message : 'حدث خطأ');
+    }
+  };
+
+  return (
+    <Modal open onClose={onClose} title={product ? 'تعديل المنتج' : 'منتج جديد'} size="md">
+      <div className="flex flex-col gap-3">
+        {error && <Notice type="error">{error}</Notice>}
+        <div>
+          <label className="label">اسم المنتج</label>
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="مثال: زيتون نابع" />
+        </div>
+        <div>
+          <label className="label">الوصف (اختياري)</label>
+          <textarea
+            className="input min-h-20"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="وصف قصير للمنتج"
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="label">الوحدة</label>
+            <select className="input" value={unit} onChange={(e) => setUnit(e.target.value as 'kg' | 'piece')}>
+              <option value="kg">بالكجم (وزن)</option>
+              <option value="piece">بالقطعة</option>
+            </select>
+          </div>
+          <div>
+            <label className="label">رابط الصورة</label>
+            <input className="input" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="/products/olive.jpg" />
+          </div>
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          <div>
+            <label className="label">سعر البيع</label>
+            <input type="number" min="0" step="0.01" className="input" value={priceSell} onChange={(e) => setPriceSell(e.target.value)} />
+          </div>
+          <div>
+            <label className="label">التكلفة</label>
+            <input type="number" min="0" step="0.01" className="input" value={priceCost} onChange={(e) => setPriceCost(e.target.value)} />
+          </div>
+          <div>
+            <label className="label">حد الطلب</label>
+            <input type="number" min="0" step="0.001" className="input" value={minOrder} onChange={(e) => setMinOrder(e.target.value)} />
+          </div>
+        </div>
+        <p className="text-xs text-olive-400">
+          وحدات الشراء: {units.map((u) => u.name).join(' · ') || 'لا توجد'} (تستخدم عند إدخال المشتريات)
+        </p>
+        <SubmitButton onClick={submit}>{product ? 'حفظ التعديل' : 'إنشاء المنتج'}</SubmitButton>
+      </div>
+    </Modal>
+  );
+}
