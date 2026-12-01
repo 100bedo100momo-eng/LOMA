@@ -89,3 +89,10 @@ export function shiftPeriodOf(
   }
   return shiftPeriod(date);
 }
+
+/** الاسم المعروض لفترة محفوظة ('morning' | 'evening') — بلا اعتماد على وقت */
+export function shiftPeriodName(period: string | null | undefined): string {
+  if (period === 'evening') return 'الفترة المسائية';
+  if (period === 'morning') return 'الفترة الصباحية';
+  return '—';
+}

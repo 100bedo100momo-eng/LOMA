@@ -73,10 +73,21 @@ export default async function ShiftsPage() {
           <p className="mt-1 text-xl font-extrabold text-green-600">{formatMoney(totalSales)}</p>
         </div>
         <div className="card p-4">
-          <p className="text-xs text-olive-500 dark:text-olive-400">إجمالي الفروق</p>
-          <p className="mt-1 text-xl font-extrabold text-amber-600">
-            {formatMoney(shifts.reduce((s, sh) => s + (sh.difference ?? 0), 0))}
+          <p className="text-xs text-olive-500 dark:text-olive-400">العجز / الفائض</p>
+          <p className="mt-1 text-xl font-extrabold">
+            <span className="text-red-600">
+              {formatMoney(
+                shifts.reduce((s, sh) => s + (sh.difference != null && sh.difference < 0 ? -sh.difference : 0), 0)
+              )}
+            </span>
+            <span className="mx-1 text-olive-300">/</span>
+            <span className="text-amber-600">
+              {formatMoney(
+                shifts.reduce((s, sh) => s + (sh.difference != null && sh.difference > 0 ? sh.difference : 0), 0)
+              )}
+            </span>
           </p>
+          <p className="mt-0.5 text-[11px] text-olive-400">عجز / فائض</p>
         </div>
       </div>
 
@@ -122,16 +133,20 @@ export default async function ShiftsPage() {
                       </td>
                       <td className="py-2 pr-3">{sh.expected_cash != null ? formatMoney(sh.expected_cash) : '—'}</td>
                       <td className="py-2 pr-3">{sh.closing_cash != null ? formatMoney(sh.closing_cash) : '—'}</td>
-                      <td
-                        className={`py-2 pr-3 font-bold ${
-                          (sh.difference ?? 0) === 0
-                            ? 'text-green-600'
-                            : (sh.difference ?? 0) > 0
-                              ? 'text-amber-600'
-                              : 'text-red-600'
-                        }`}
-                      >
-                        {sh.difference != null ? formatMoney(sh.difference) : '—'}
+                      <td className="py-2 pr-3">
+                        {sh.difference == null ? (
+                          '—'
+                        ) : Math.abs(sh.difference) < 0.01 ? (
+                          <span className="font-bold text-green-600">مطابق ✓</span>
+                        ) : sh.difference > 0 ? (
+                          <span className="badge-yellow font-bold">
+                            فائض {formatMoney(sh.difference)}
+                          </span>
+                        ) : (
+                          <span className="badge-red font-bold">
+                            عجز {formatMoney(Math.abs(sh.difference))}
+                          </span>
+                        )}
                       </td>
                       <td className="py-2">
                         {sh.status === 'open' ? (

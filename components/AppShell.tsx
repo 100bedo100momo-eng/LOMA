@@ -154,6 +154,18 @@ export const NAV_ITEMS: NavItem[] = [
       </svg>
     ),
   },
+  // المالك — الجدول الاسترجاعي (يوميات وورديات وحركة الخزنة)
+  {
+    href: '/reports/archive',
+    label: 'جدول استرجاعي',
+    roles: ['owner'],
+    icon: (
+      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 7v11a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7" /><path d="M3 7l9-4 9 4" />
+        <path d="M10 12h4" /><path d="M10 16h4" />
+      </svg>
+    ),
+  },
   // المالك
   {
     href: '/customers',

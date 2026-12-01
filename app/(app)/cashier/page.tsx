@@ -14,7 +14,7 @@ import { Receipt } from '@/components/Receipt';
 import { Modal, Notice, ProductImage, SubmitButton } from '@/components/ui';
 import { formatMoney, formatWeight, roundMoney, roundWeight, weightFromAmount } from '@/lib/format';
 import { shiftLabel, shiftPeriod, shiftPeriodOf, shiftPeriodFromHour, type ShiftPeriod } from '@/lib/shifts';
-import type { PosProduct, Sale, SaleItem } from '@/lib/types';
+import type { PosProduct, Sale, SaleItem, ShiftSummary } from '@/lib/types';
 
 type QtyMode = 'kg' | 'g' | 'price' | 'piece';
 
@@ -96,6 +96,11 @@ export default function CashierPage() {
   const [shiftMode, setShiftMode] = useState<'open' | 'close'>('open');
   const [openingCash, setOpeningCash] = useState('');
   const [closingCash, setClosingCash] = useState('');
+  /** سبب العجز/الفائض — إجباري عند وجود فرق بين المعدود والمتوقع */
+  const [closingNote, setClosingNote] = useState('');
+  /** ملخص الوردية الحيّة (المتوقع من الخزنة) لعرضه في شاشة التسليم */
+  const [handover, setHandover] = useState<ShiftSummary | null>(null);
+  const [handoverBusy, setHandoverBusy] = useState(false);
   /** الفترة المختارة لاسم الوردية (صباحية / مسائية) — الافتراضي حسب وقت الفتح */
   const [shiftPeriodChoice, setShiftPeriodChoice] = useState<ShiftPeriod>(() => shiftPeriod(new Date()).key);
   const [shiftBusy, setShiftBusy] = useState(false);
@@ -416,7 +421,27 @@ export default function CashierPage() {
   const startCloseShift = () => {
     setError('');
     setShiftMode('close');
+    setClosingCash('');
+    setClosingNote('');
     setShowShiftModal(true);
+    loadHandover();
+  };
+
+  /** يجيب المتوقع والمبيعات الكاش من الخزنة لعرض المتوقع قبل التسليم */
+  const loadHandover = async () => {
+    if (!shift) return;
+    setHandoverBusy(true);
+    try {
+      const { data, error: rpcError } = await supabase.rpc('rpc_shift_summary', {
+        p_shift_id: shift.id,
+      });
+      if (rpcError) throw rpcError;
+      setHandover((data as unknown as ShiftSummary) ?? null);
+    } catch {
+      setHandover(null);
+    } finally {
+      setHandoverBusy(false);
+    }
   };
 
   const openShift = async () => {
@@ -447,22 +472,45 @@ export default function CashierPage() {
       setShowShiftModal(false);
       return;
     }
+    const counted = parseFloat(closingCash);
+    if (!Number.isFinite(counted) || counted < 0) {
+      setError('ادخل النقدية المعدودة في الدرج — لا يمكن التسليم بدون عدّ النقود');
+      return;
+    }
+    // الفرق ظاهر أمام الكاشير — لا نرسل إلا مع كتابة السبب
+    if (Math.abs(handoverDiff) >= 0.01 && !closingNote.trim()) {
+      setError('فيه فرق بين المعدود والمتوقع — اكتب سبب العجز/الفائض');
+      return;
+    }
+
     setError('');
     setShiftBusy(true);
     try {
       const result = await closeShiftAction({
         shift_id: shift.id,
         seller_id: await currentUserId(),
-        closing_cash: parseFloat(closingCash) || 0,
+        closing_cash: counted,
+        note: closingNote.trim() || null,
       });
       const closedName = currentShiftName;
+      const shortfall = Number(result?.shortfall ?? 0);
+      const surplus = Number(result?.surplus ?? 0);
       setShowShiftModal(false);
       setClosingCash('');
+      setClosingNote('');
+      setHandover(null);
       setShift(null);
+
+      const verdict =
+        shortfall > 0
+          ? `عجز ${formatMoney(shortfall)}`
+          : surplus > 0
+            ? `فائض ${formatMoney(surplus)}`
+            : 'مطابق للخزنة ✓';
       setSuccess(
-        `تم تقفيل الوردية — ${closedName} — المتوقع ${formatMoney(
-          result?.expected_cash ?? 0
-        )}، الفرق ${formatMoney(result?.difference ?? 0)}`
+        `تم تسليم الوردية — ${closedName} — المعدود ${formatMoney(
+          counted
+        )}، المتوقع ${formatMoney(result?.expected_cash ?? 0)} — ${verdict}`
       );
     } catch (e) {
       setError(e instanceof ActionError ? e.message : 'فشل تقفيل الوردية');
@@ -491,6 +539,19 @@ export default function CashierPage() {
   };
 
   const stepIndex = step === 'pick' ? 1 : step === 'qty' ? 2 : 3;
+
+  /** ===== حساب التسليم المباشر (عجز / فائض / مطابق) ===== */
+  const handoverExpected = Number(handover?.expected_cash ?? 0);
+  const countedNum = parseFloat(closingCash);
+  const hasCount = Number.isFinite(countedNum) && closingCash.trim() !== '';
+  const handoverDiff = hasCount ? roundMoney(countedNum - handoverExpected) : 0;
+  const handoverState: 'none' | 'matched' | 'shortfall' | 'surplus' = !hasCount
+    ? 'none'
+    : Math.abs(handoverDiff) < 0.01
+      ? 'matched'
+      : handoverDiff < 0
+        ? 'shortfall'
+        : 'surplus';
 
   /**
    * اسم من فتح الوردية: من الـ RPC إن رجع seller_name،
@@ -1229,7 +1290,7 @@ export default function CashierPage() {
             }}
           >
             <p className="text-sm text-olive-500 dark:text-olive-400">
-              اكتب قيمة النقدية المعدود وقت التقفيل، ويعرض النظام المتوقع والفرق
+              عدّ النقود في الدرج واكتبها — لازم تطابق الخزنة، وأي فرق يُسجَّل عجزاً أو فائضاً
             </p>
 
             {shift && (
@@ -1242,9 +1303,45 @@ export default function CashierPage() {
               </div>
             )}
 
+            {/* تفاصيل الخزنة: من أين جاء المتوقع */}
+            {handover ? (
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 rounded-xl border border-olive-200 bg-white p-3 text-xs dark:border-olive-800 dark:bg-olive-950/40">
+                <dt className="text-olive-500 dark:text-olive-400">نقدية الافتتاح</dt>
+                <dd className="text-left font-semibold tabular-nums text-olive-800 dark:text-olive-100">
+                  {formatMoney(handover.opening_cash)}
+                </dd>
+                <dt className="text-olive-500 dark:text-olive-400">مبيعات كاش</dt>
+                <dd className="text-left font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                  + {formatMoney(handover.cash_sales)}
+                </dd>
+                <dt className="text-olive-500 dark:text-olive-400">مرتجعات كاش</dt>
+                <dd className="text-left font-semibold tabular-nums text-rose-700 dark:text-rose-400">
+                  − {formatMoney(handover.returns_total)}
+                </dd>
+                <dt className="text-olive-500 dark:text-olive-400">مصروفات من الدرج</dt>
+                <dd className="text-left font-semibold tabular-nums text-rose-700 dark:text-rose-400">
+                  − {formatMoney(handover.expenses_total)}
+                </dd>
+                <dt className="text-olive-500 dark:text-olive-400">تحصيلات كاش</dt>
+                <dd className="text-left font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                  + {formatMoney(handover.collections_total)}
+                </dd>
+                <dt className="col-span-2 mt-1 flex items-center justify-between border-t border-olive-200 pt-1.5 text-sm dark:border-olive-800">
+                  <span className="font-bold text-olive-700 dark:text-olive-200">المتوقع في الدرج</span>
+                  <span className="font-extrabold tabular-nums text-olive-900 dark:text-white">
+                    {formatMoney(handoverExpected)}
+                  </span>
+                </dt>
+              </dl>
+            ) : (
+              <p className="text-xs text-olive-400">
+                {handoverBusy ? 'جارٍ حساب المتوقع من الخزنة…' : 'تعذّر تحميل ملخص الخزنة'}
+              </p>
+            )}
+
             <div>
               <label className="label" htmlFor="closingCash">
-                النقدية المعدود وقت التقفيل
+                النقدية المعدودة في الدرج <span className="text-rose-600">*</span>
               </label>
               <input
                 id="closingCash"
@@ -1253,14 +1350,64 @@ export default function CashierPage() {
                 step="0.01"
                 inputMode="decimal"
                 autoFocus
-                className="input"
+                required
+                className="input text-lg font-bold tabular-nums"
                 value={closingCash}
                 onChange={(e) => setClosingCash(e.target.value)}
                 placeholder="0.00"
               />
             </div>
+
+            {/* حالة التسليم المباشرة */}
+            {handoverState === 'matched' && (
+              <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm font-bold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+                ✓ مطابق للخزنة — لا يوجد عجز ولا فائض
+              </div>
+            )}
+            {handoverState === 'shortfall' && (
+              <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-sm dark:border-rose-800 dark:bg-rose-950/40">
+                <p className="font-bold text-rose-800 dark:text-rose-300">
+                  عجز {formatMoney(Math.abs(handoverDiff))} — المعدود أقل من المتوقع
+                </p>
+                <p className="mt-0.5 text-xs text-rose-700 dark:text-rose-400">
+                  يُسجَّل العجز على الوردية ويُخصم من رصيد الخزنة عند التسليم
+                </p>
+              </div>
+            )}
+            {handoverState === 'surplus' && (
+              <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/40">
+                <p className="font-bold text-amber-800 dark:text-amber-300">
+                  فائض {formatMoney(handoverDiff)} — المعدود أكبر من المتوقع
+                </p>
+                <p className="mt-0.5 text-xs text-amber-700 dark:text-amber-400">
+                  يُسجَّل الفائض على الوردية ويُضاف لرصيد الخزنة عند التسليم
+                </p>
+              </div>
+            )}
+
+            {/* السبب إجباري عند وجود فرق */}
+            {handoverState !== 'none' && handoverState !== 'matched' && (
+              <div>
+                <label className="label" htmlFor="closingNote">
+                  سبب العجز/الفائض <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  id="closingNote"
+                  required
+                  className="input"
+                  value={closingNote}
+                  onChange={(e) => setClosingNote(e.target.value)}
+                  placeholder={
+                    handoverState === 'shortfall'
+                      ? 'مثال: نقص من الدرج، باقي عميل، خطأ عدّ…'
+                      : 'مثال: زيادة من باقي، بقشيش، خطأ عدّ…'
+                  }
+                />
+              </div>
+            )}
+
             <SubmitButton type="submit" loading={shiftBusy}>
-              تقفيل الوردية
+              تسليم الوردية وتقفيلها
             </SubmitButton>
           </form>
         )}

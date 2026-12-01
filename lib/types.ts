@@ -269,3 +269,147 @@ export interface AppNotification {
   read_at: string | null;
   created_at: string;
 }
+
+// ===== الخزنة والتقارير (0010) =====
+
+/** حركة خزنة (الدرج) — داخل/خارج */
+export interface VaultEntry {
+  id: string;
+  occurred_at: string;
+  day: string;
+  type: 'shift_open' | 'sale' | 'return' | 'expense' | 'collection' | 'shift_handover' | 'adjustment';
+  direction: 'in' | 'out';
+  amount: number;
+  method: 'cash' | 'wallet' | 'instapay' | 'card' | 'credit';
+  kind: 'shortfall' | 'surplus' | null;
+  shift_id: string | null;
+  sale_id: string | null;
+  expense_id: string | null;
+  actor_id: string | null;
+  note: string | null;
+  created_at: string;
+}
+
+/** رصيد الخزنة الحالي */
+export interface VaultBalance {
+  cash_balance: number;
+  entries_count: number;
+  last_entry_at: string | null;
+}
+
+/** ملخص وردية (يُستخدم في التسليم والتقارير) */
+export interface ShiftSummary {
+  shift_id: string;
+  period: 'morning' | 'evening' | null;
+  label: string;
+  seller_id: string;
+  seller_name: string | null;
+  opened_at: string;
+  closed_at: string | null;
+  opening_cash: number;
+  sales_total: number;
+  cash_sales: number;
+  non_cash_sales: number;
+  returns_total: number;
+  expenses_total: number;
+  collections_total: number;
+  expected_cash: number;
+  closing_cash: number | null;
+  handover_total: number;
+  /** فرق العد: سالب = عجز، موجب = فائض */
+  variance: number;
+  shortfall: number;
+  surplus: number;
+  invoice_count: number;
+  status: 'open' | 'closed';
+}
+
+/** لقطة تقرير اليومية المحفوظة (جدول استرجاعي) */
+export interface DailyReportRow {
+  id: string;
+  day: string;
+  label: string;
+  sales_total: number;
+  returns_total: number;
+  expenses_total: number;
+  collections_total: number;
+  shortfall_total: number;
+  surplus_total: number;
+  profit: number;
+  opening_cash: number;
+  closing_expected: number;
+  closing_actual: number;
+  vault_balance: number;
+  status: 'draft' | 'closed' | 'locked';
+  note: string | null;
+  /** اللقطة الكاملة (يومية) — تُملأ عند الجلب المفرد */
+  snapshot?: DailyReportSnapshot;
+  created_at: string;
+  updated_at: string;
+}
+
+/** لقطة تقرير الوردية المحفوظة (جدول استرجاعي) */
+export interface ShiftReportRow {
+  id: string;
+  shift_id: string;
+  day: string;
+  period: 'morning' | 'evening' | null;
+  label: string;
+  seller_name: string | null;
+  opened_at: string | null;
+  closed_at: string | null;
+  opening_cash: number;
+  cash_sales: number;
+  non_cash_sales: number;
+  returns_total: number;
+  expenses_total: number;
+  collections_total: number;
+  expected_cash: number;
+  closing_cash: number;
+  shortfall: number;
+  surplus: number;
+  invoice_count: number;
+  status: 'draft' | 'closed' | 'locked';
+  note: string | null;
+  created_at: string;
+}
+
+/** بنود لقطة اليومية (jsonb snapshot) */
+export interface DailyReportSnapshot {
+  day?: string;
+  sales_total?: number;
+  cash_sales?: number;
+  returns_total?: number;
+  expenses_total?: number;
+  collections_total?: number;
+  cost_total?: number;
+  profit?: number;
+  shortfall_total?: number;
+  surplus_total?: number;
+  variance_total?: number;
+  drawer_matched?: boolean;
+  open_shifts?: number;
+  invoice_count?: number;
+  opening_cash?: number;
+  closing_expected?: number;
+  closing_actual?: number;
+  vault_balance?: number;
+  shifts?: Array<{
+    shift_id: string;
+    label: string;
+    seller_name: string | null;
+    period: 'morning' | 'evening' | null;
+    opened_at: string;
+    closed_at: string | null;
+    status: 'open' | 'closed';
+    opening_cash: number | null;
+    closing_cash: number | null;
+    expected_cash: number | null;
+    difference: number | null;
+    notes: string | null;
+  }>;
+  top_items?: Array<{ product_name: string; quantity: number; amount: number }>;
+  expense_categories?: Array<{ category: string; amount: number }>;
+  payment_methods?: Array<{ method: string; amount: number }>;
+  saved_at?: string;
+}

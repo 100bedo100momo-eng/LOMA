@@ -15,6 +15,9 @@ import {
   expenseSchema,
   openShiftSchema,
   closeShiftSchema,
+  saveDailyReportSchema,
+  saveShiftReportSchema,
+  deleteReportSchema,
   createUserSchema,
   updateRoleSchema,
   updatePriceSchema,
@@ -376,7 +379,60 @@ export async function closeShiftAction(input: unknown) {
 
   revalidatePath('/cashier');
   revalidatePath('/shifts');
+  revalidatePath('/reports');
   return data?.[0];
+}
+
+/** حفظ تقرير الوردية في الجدول الاسترجاعي (المالك فقط) */
+export async function saveShiftReportAction(input: unknown) {
+  const parsed = saveShiftReportSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_save_shift_report', {
+    p_shift_id: parsed.shift_id,
+    p_note: parsed.note ?? null,
+  });
+  if (error) throw new ActionError(error.message || 'فشل حفظ تقرير الوردية');
+
+  await audit(userId, name, 'shift_report_save', 'shift_reports', parsed.shift_id, {
+    report_id: data ?? null,
+  });
+  revalidatePath('/reports');
+  return { report_id: data as string };
+}
+
+/** حفظ تقرير اليومية في الجدول الاسترجاعي (المالك فقط) */
+export async function saveDailyReportAction(input: unknown) {
+  const parsed = saveDailyReportSchema.parse(input ?? {});
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_save_daily_report', {
+    p_day: parsed.day || null,
+    p_note: parsed.note ?? null,
+  });
+  if (error) throw new ActionError(error.message || 'فشل حفظ تقرير اليومية');
+
+  await audit(userId, name, 'daily_report_save', 'daily_reports', parsed.day || null, {
+    report_id: data ?? null,
+  });
+  revalidatePath('/reports');
+  return { report_id: data as string };
+}
+
+/** حذف لقطة من الجدول الاسترجاعي (المالك فقط) */
+export async function deleteReportAction(input: unknown) {
+  const parsed = deleteReportSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { error } = await supabaseServer.rpc('rpc_delete_report', {
+    p_kind: parsed.kind,
+    p_id: parsed.id,
+  });
+  if (error) throw new ActionError(error.message || 'فشل حذف التقرير');
+
+  await audit(userId, name, `${parsed.kind}_report_delete`, `${parsed.kind}_reports`, parsed.id);
+  revalidatePath('/reports');
+  return { ok: true };
 }
 
 // ===========================================================================
