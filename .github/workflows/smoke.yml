@@ -130,6 +130,23 @@ jobs:
               '| first3:', rows.slice(0, 3).map((x) => x.name).join(' / '),
               '| with_image:', rows.filter((x) => x.image_url).length);
           }
+          console.log('== returns + hr (0009) ==');
+          {
+            const ownerTok = cache['owner@loma.local'] || (cache['owner@loma.local'] = await token('owner@loma.local'));
+            const hdr = { apikey: ANON, 'Content-Type': 'application/json', Authorization: `Bearer ${ownerTok}` };
+            const call = async (fn, body) => {
+              const r = await fetch(`${SUPA}/rest/v1/rpc/${fn}`, { method: 'POST', headers: hdr, body: JSON.stringify(body) });
+              const raw = await r.text();
+              let parsed = null;
+              try { parsed = JSON.parse(raw); } catch { parsed = null; }
+              const count = Array.isArray(parsed) ? parsed.length : null;
+              console.log(fn.padEnd(24), 'HTTP', r.status, '| rows:', count, count === null ? raw.slice(0, 160) : '');
+            };
+            await call('rpc_returns_list', { p_limit: 5 });
+            await call('rpc_employees_list', {});
+            await call('rpc_attendance_summary', { p_from: '2026-11-01', p_to: '2026-11-30' });
+            await call('rpc_payroll', { p_from: '2026-11-01', p_to: '2026-11-30' });
+          }
           console.log('== الحسابات المخفية (hidden) ==');
           for (const email of ['owner@loma.local', 'seller@loma.local']) {
             const r = await fetch(`${SUPA}/rest/v1/profiles?select=id,login_no,hidden&hidden=is.true`, {

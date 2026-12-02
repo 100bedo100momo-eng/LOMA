@@ -29,6 +29,10 @@ import {
   createCollectionSchema,
   changePasswordSchema,
   settingsSchema,
+  registerReturnSchema,
+  employeeSchema,
+  attendancePunchSchema,
+  attendanceMarkSchema,
 } from './validation';
 import { roundMoney, roundWeight } from './format';
 import { ActionError } from './errors';
@@ -900,4 +904,131 @@ export async function saveSettingsAction(input: unknown) {
   revalidatePath('/', 'layout');
   revalidatePath('/settings');
   return { ok: true, permissions, features };
+}
+
+/* ============================================================================
+ * المرتجعات (0009) — للمخزون أو هالك
+ * ==========================================================================*/
+export async function registerReturnAction(input: unknown) {
+  const parsed = registerReturnSchema.parse(input);
+  await checkPermission(['returns', 'cashier']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_register_return', {
+    p_sale_id: parsed.sale_id ?? null,
+    p_customer_name: parsed.customer_name ?? null,
+    p_customer_phone: parsed.customer_phone ?? null,
+    p_reason: parsed.reason,
+    p_disposition: parsed.disposition,
+    p_refund_method: parsed.refund_method,
+    p_note: parsed.note ?? null,
+    p_items: parsed.items.map((item) => ({
+      product_id: item.product_id,
+      quantity: roundWeight(item.quantity),
+      unit_price: item.unit_price != null ? roundMoney(item.unit_price) : null,
+    })),
+  });
+
+  if (error) throw new ActionError(error.message || 'فشل تسجيل المرتجع');
+
+  revalidatePath('/returns');
+  revalidatePath('/cashier');
+  revalidatePath('/inventory');
+  revalidatePath('/products');
+  return (data as { id: string; return_no: number; return_total: number }[] | null)?.[0] ?? null;
+}
+
+/* ============================================================================
+ * الموظفون والحضور (0009)
+ * ==========================================================================*/
+export async function saveEmployeeAction(input: unknown) {
+  const parsed = employeeSchema.parse(input);
+  const { role } = await checkPermission(['employees']);
+  if (role !== 'owner') throw new ActionError('إدارة الموظفين للمالك فقط');
+
+  const { data, error } = await supabaseServer.rpc('rpc_employee_save', {
+    p_employee: {
+      id: parsed.id ?? null,
+      profile_id: parsed.profile_id ?? null,
+      full_name: parsed.full_name,
+      job_title: parsed.job_title ?? null,
+      phone: parsed.phone ?? null,
+      national_id: parsed.national_id ?? null,
+      address: parsed.address ?? null,
+      birth_date: parsed.birth_date || null,
+      hire_date: parsed.hire_date || null,
+      salary_type: parsed.salary_type,
+      salary_amount: roundMoney(parsed.salary_amount),
+      work_hours_per_day: parsed.work_hours_per_day,
+      id_card_url: parsed.id_card_url ?? null,
+      photo_url: parsed.photo_url ?? null,
+      active: parsed.active,
+      notes: parsed.notes ?? null,
+    },
+  });
+
+  if (error) throw new ActionError(error.message || 'فشل حفظ بيانات الموظف');
+
+  revalidatePath('/employees');
+  const saved = data as { id?: string } | null;
+  if (saved?.id) revalidatePath(`/employees/${saved.id}`);
+  return saved;
+}
+
+export async function attendancePunchAction(input: unknown) {
+  const parsed = attendancePunchSchema.parse(input);
+  await checkPermission(['employees', 'cashier']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_attendance_punch', {
+    p_employee_id: parsed.employee_id,
+    p_action: parsed.action,
+  });
+
+  if (error) throw new ActionError(error.message || 'فشل تسجيل الحضور');
+
+  revalidatePath('/employees');
+  return data;
+}
+
+export async function attendanceMarkAction(input: unknown) {
+  const parsed = attendanceMarkSchema.parse(input);
+  const { role } = await checkPermission(['employees']);
+  if (role !== 'owner') throw new ActionError('تعديل الحضور للمالك فقط');
+
+  const { data, error } = await supabaseServer.rpc('rpc_attendance_mark', {
+    p_employee_id: parsed.employee_id,
+    p_work_date: parsed.work_date,
+    p_status: parsed.status,
+    p_note: parsed.note ?? null,
+  });
+
+  if (error) throw new ActionError(error.message || 'فشل تسجيل حالة الحضور');
+
+  revalidatePath('/employees');
+  return data;
+}
+
+/** حفظ مسار صورة البطاقة/صورة الموظف بعد رفعها على التخزين الخاص (hr) */
+export async function saveEmployeeMediaAction(input: unknown) {
+  const parsed = z
+    .object({
+      id: z.string().uuid(),
+      id_card_url: z.string().max(500).optional(),
+      photo_url: z.string().max(500).optional(),
+    })
+    .parse(input);
+
+  const { role } = await checkPermission(['employees']);
+  if (role !== 'owner') throw new ActionError('رفع مستندات الموظف للمالك فقط');
+
+  const patch: Record<string, string> = {};
+  if (parsed.id_card_url) patch.id_card_url = parsed.id_card_url;
+  if (parsed.photo_url) patch.photo_url = parsed.photo_url;
+  if (Object.keys(patch).length === 0) throw new ActionError('لا يوجد ملف لرفعه');
+
+  const { error } = await supabaseServer.from('employees').update(patch).eq('id', parsed.id);
+  if (error) throw new ActionError(error.message || 'فشل حفظ المستند');
+
+  revalidatePath('/employees');
+  revalidatePath(`/employees/${parsed.id}`);
+  return true;
 }

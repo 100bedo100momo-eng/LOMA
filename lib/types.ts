@@ -265,3 +265,85 @@ export interface AppNotification {
   read_at: string | null;
   created_at: string;
 }
+
+/* ===== المرتجعات (0009) ===== */
+export type ReturnDisposition = 'stock' | 'waste';
+
+export interface ReturnLine {
+  name: string;
+  unit: string;
+  quantity: number;
+  unit_price: number;
+  amount: number;
+}
+
+export interface ReturnRow {
+  id: string;
+  return_no: number;
+  created_at: string;
+  customer_name: string | null;
+  reason: string;
+  disposition: ReturnDisposition;
+  return_total: number;
+  refund_method: string;
+  created_by_name: string;
+  sale_invoice: number | null;
+  items: ReturnLine[];
+}
+
+/* ===== الموظفون والحضور (0009) ===== */
+export type SalaryType = 'monthly' | 'daily' | 'hourly';
+export type AttendanceStatus = 'present' | 'absent' | 'leave' | 'late';
+
+export interface Employee {
+  id: string;
+  profile_id: string | null;
+  full_name: string;
+  job_title: string;
+  phone: string | null;
+  national_id: string | null;
+  address: string | null;
+  birth_date: string | null;
+  hire_date: string | null;
+  salary_type: SalaryType;
+  salary_amount: number;
+  work_hours_per_day: number;
+  id_card_url: string | null;
+  photo_url: string | null;
+  active: boolean;
+  notes: string | null;
+  today_status: AttendanceStatus | null;
+  today_check_in: string | null;
+  today_check_out: string | null;
+}
+
+export interface AttendanceSummaryRow {
+  employee_id: string;
+  full_name: string;
+  job_title: string;
+  salary_type: SalaryType;
+  salary_amount: number;
+  days_present: number;
+  days_absent: number;
+  days_leave: number;
+  hours_total: number;
+  hours_avg: number;
+}
+
+export interface PayrollRow {
+  employee_id: string;
+  full_name: string;
+  job_title: string;
+  salary_type: SalaryType;
+  salary_amount: number;
+  daily_rate: number;
+  hourly_rate: number;
+  days_in_range: number;
+  days_present: number;
+  days_absent: number;
+  days_leave: number;
+  hours_total: number;
+  gross: number;
+  deduction: number;
+  net: number;
+}
