@@ -66,6 +66,9 @@ jobs:
             curl -sS -H "Cookie: $COOKIE" "$SITE/dashboard" | grep -o 'سُبْحَانَ اللهِ' | head -1
             echo "-- cashier structure (search + how-to hint) --"
             curl -sS -H "Cookie: $COOKIE" "$SITE/cashier" | grep -o 'دوس على الصنف عشان تكتب الكمية\|athkar-track' | sort -u | head -3
+            echo "-- build marker --"
+            curl -sS -H "Cookie: $COOKIE" "$SITE/dashboard" | grep -c 'المرتجعات' || true
+            curl -sS -o /dev/null -w 'depl /returns=%{http_code}\n' -H "Cookie: $COOKIE" "https://loma-pwuxac2b1-body-75a1.vercel.app/returns"
             echo "-- returns page --"
             curl -sS -o /tmp/ret.html -w 'status=%{http_code}\n' -H "Cookie: $COOKIE" "$SITE/returns"
             grep -o 'تسجيل مرتجع\|سجل المرتجعات\|athkar-track' /tmp/ret.html | sort -u | head -4
