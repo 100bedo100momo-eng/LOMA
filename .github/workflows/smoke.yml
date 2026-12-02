@@ -74,6 +74,9 @@ jobs:
             echo "-- returns page --"
             curl -sS -o /tmp/ret.html -w 'status=%{http_code}\n' -H "Cookie: $COOKIE" "$SITE/returns"
             grep -o 'تسجيل مرتجع\|سجل المرتجعات\|athkar-track' /tmp/ret.html | sort -u | head -4
+            echo "-- reports archive (owner) --"
+            curl -sS -o /tmp/arch.html -w 'archive status=%{http_code}\n' -H "Cookie: $COOKIE" "$SITE/reports/archive"
+            grep -o 'الجدول الاسترجاعي\|يوميات\|ورديات\|حركة الخزنة' /tmp/arch.html | sort -u | head -4
             echo "-- employees page --"
             curl -sS -o /tmp/emp.html -w 'status=%{http_code}\n' -H "Cookie: $COOKIE" "$SITE/employees"
             grep -o 'الموظفون والحضور\|موظف جديد\|كشف رواتب' /tmp/emp.html | sort -u | head -4
