@@ -240,3 +240,24 @@ BEGIN
   EXECUTE 'CREATE OR REPLACE FUNCTION public.rpc_register_return(p_sale_id uuid, p_customer_name text, p_customer_phone text, p_reason text, p_disposition text, p_refund_method text, p_note text, p_items jsonb) RETURNS TABLE(id uuid, return_no bigint, return_total numeric) LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $fn$'
     || v_src || '$fn$';
 END $$;
+
+-- ---------------------------------------------------------------------------
+-- 7) منع احتساب مرتب نفس الفترة مرتين لنفس الموظف
+--    (رسالة عربية واضحة بدل خطأ قيد فريد)
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.loma_payroll_no_dup()
+RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.payroll_payments p
+              WHERE p.employee_id = NEW.employee_id
+                AND p.period_from = NEW.period_from
+                AND p.period_to = NEW.period_to
+                AND p.id IS DISTINCT FROM NEW.id) THEN
+    RAISE EXCEPTION 'تم احتساب مرتب هذه الفترة لهذا الموظف بالفعل — غيّر الفترة أو استخدم سجل الرواتب للصرف';
+  END IF;
+  RETURN NEW;
+END; $$;
+
+DROP TRIGGER IF EXISTS trg_payroll_no_dup ON public.payroll_payments;
+CREATE TRIGGER trg_payroll_no_dup BEFORE INSERT ON public.payroll_payments
+FOR EACH ROW EXECUTE FUNCTION public.loma_payroll_no_dup();
