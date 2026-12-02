@@ -441,9 +441,18 @@ jobs:
           const sellerAccounts = await page(seller, '/accounts');
           console.log('seller /accounts HTTP', sellerAccounts.status, '(307 = محجوب)');
           const returns = await page(owner, '/returns');
+          let invoiceMode = returns.html.includes('مرتجع من فاتورة');
+          if (!invoiceMode) {
+            const chunks = [...returns.html.matchAll(/src="(\/_next\/static\/[^"]+\.js)"/g)].map((m) => m[1]);
+            for (const c of chunks.slice(0, 8)) {
+              const js = await (await fetch(SITE + c)).text();
+              if (js.includes('مرتجع من فاتورة')) { invoiceMode = true; break; }
+            }
+          }
           console.log('/returns HTTP', returns.status,
-            '| from-invoice:', returns.html.includes('مرتجع من فاتورة'),
+            '| from-invoice:', invoiceMode,
             '| reuse:', returns.html.includes('إعادة تشغيل'),
+            '| new-return-btn:', returns.html.includes('تسجيل مرتجع'),
             '| app-error:', returns.html.includes('Application error'));
           const invoices = await page(owner, '/invoices');
           console.log('/invoices HTTP', invoices.status,
