@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { requirePermission } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
 import { EmployeeMediaUploader } from '@/components/EmployeeMediaUploader';
-import { formatDate, formatDateTime, formatMoney } from '@/lib/format';
+import { formatDate, formatDateTime, formatHours, formatMoney, formatTime } from '@/lib/format';
 import type { AttendanceSummaryRow, Employee } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -195,8 +195,13 @@ export default async function EmployeeProfilePage({ params }: { params: Promise<
                     >
                       <span className="text-olive-600 dark:text-olive-300">{formatDate(row.work_date)}</span>
                       <span className="flex items-center gap-2">
+                        <span className="text-[10px] font-bold tabular-nums text-olive-600 dark:text-olive-300">
+                          {formatTime(row.check_in)}
+                          <span className="mx-0.5 text-olive-400">→</span>
+                          {formatTime(row.check_out)}
+                        </span>
                         <span className="text-[10px] font-bold text-olive-500">
-                          {hours != null ? `${hours.toFixed(1)} س` : '—'}
+                          {hours != null ? formatHours(hours) : '—'}
                         </span>
                         <span
                           className={

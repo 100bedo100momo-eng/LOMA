@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase/client';
 import { NotificationBell } from '@/components/NotificationBell';
+import { AttendanceWidget } from '@/components/AttendanceWidget';
 import { QuickActions } from '@/components/QuickActions';
 import { AthkarTicker } from '@/components/AthkarTicker';
 import type { Role } from '@/lib/types';
@@ -295,6 +296,7 @@ export function AppShell({ role, fullName, permissions, features, children }: Ap
             </span>
           </Link>
           <div className="flex items-center gap-2">
+            <AttendanceWidget />
             {role === 'owner' && <NotificationBell />}
             <Link
               href="/password"

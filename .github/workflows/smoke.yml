@@ -79,7 +79,7 @@ jobs:
             grep -o 'الجدول الاسترجاعي\|يوميات\|ورديات\|حركة الخزنة' /tmp/arch.html | sort -u | head -4
             echo "-- employees page --"
             curl -sS -o /tmp/emp.html -w 'status=%{http_code}\n' -H "Cookie: $COOKIE" "$SITE/employees"
-            grep -o 'الموظفون والحضور\|موظف جديد\|كشف رواتب' /tmp/emp.html | sort -u | head -4
+            grep -o 'الموظفون والحضور\|موظف جديد\|كشف رواتب\|الموظفون والحضور' /tmp/emp.html | sort -u | head -4
             echo "-- owner product delete button --"
             curl -sS -H "Cookie: $COOKIE" "$SITE/products" | grep -o 'حذف المنتج\|🗑 حذف\|أرشفة' | sort -u | head -4
             echo "-- water cursor markup --"
@@ -161,6 +161,8 @@ jobs:
             await call('rpc_employees_list', {});
             await call('rpc_attendance_summary', { p_from: '2026-11-01', p_to: '2026-11-30' });
             await call('rpc_payroll', { p_from: '2026-11-01', p_to: '2026-11-30' });
+            await call('rpc_attendance_log', { p_from: '2026-12-01', p_to: '2026-12-31', p_employee_id: null });
+            await call('rpc_my_attendance', {});
           }
           if (process.env.SMOKE_WRITE === '1') {
           console.log('== write test: returns + attendance (ينشئ بيانات اختبار) ==');
@@ -185,6 +187,11 @@ jobs:
               const pin = await post('rpc_attendance_punch', { p_employee_id: empId, p_action: 'in' });
               const pout = await post('rpc_attendance_punch', { p_employee_id: empId, p_action: 'out' });
               console.log('punch in/out HTTP', pin.status, pout.status, pout.status !== 200 ? pout.raw.slice(0, 180) : '');
+
+              const lg = await post('rpc_attendance_log', { p_from: '2026-12-01', p_to: '2026-12-31', p_employee_id: empId });
+              let lgRows = null; try { lgRows = JSON.parse(lg.raw); } catch {}
+              const lgRow = Array.isArray(lgRows) ? lgRows[0] : null;
+              console.log('attendance_log HTTP', lg.status, '| in:', lgRow?.check_in ?? '—', '| out:', lgRow?.check_out ?? '—', '| hours:', lgRow?.hours ?? '—');
 
               const pr = await post('rpc_payroll', { p_from: '2026-11-01', p_to: '2026-11-30' });
               let prRows = null; try { prRows = JSON.parse(pr.raw); } catch {}

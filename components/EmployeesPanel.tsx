@@ -7,8 +7,9 @@ import { Modal } from '@/components/ui';
 import { supabase } from '@/lib/supabase/client';
 import { attendanceMarkAction, attendancePunchAction, saveEmployeeAction } from '@/lib/actions';
 import { ActionError } from '@/lib/errors';
-import { formatMoney } from '@/lib/format';
-import type { AttendanceSummaryRow, Employee, PayrollRow } from '@/lib/types';
+import { AttendanceClock } from '@/components/AttendanceClock';
+import { formatDate, formatHours, formatMoney, formatTime, formatWeekday } from '@/lib/format';
+import type { AttendanceLogRow, AttendanceSummaryRow, Employee, PayrollRow } from '@/lib/types';
 
 type Tab = 'team' | 'attendance' | 'payroll';
 type RangeKey = 'week' | 'month' | 'custom';
@@ -75,6 +76,15 @@ export function EmployeesPanel({
   const [summary, setSummary] = useState<AttendanceSummaryRow[]>([]);
   const [payroll, setPayroll] = useState<PayrollRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const [log, setLog] = useState<AttendanceLogRow[]>([]);
+  const [logEmployee, setLogEmployee] = useState('');
+  /** يتحرك كل ٣٠ ثانية حتى تظهر الساعات الجارية والتوقيت على الأزرار */
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Employee | null>(null);
@@ -99,15 +109,22 @@ export function EmployeesPanel({
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
-    const [sumRes, payRes] = await Promise.all([
+    const [sumRes, payRes, logRes] = await Promise.all([
       supabase.rpc('rpc_attendance_summary', { p_from: range.from, p_to: range.to }),
       isOwner ? supabase.rpc('rpc_payroll', { p_from: range.from, p_to: range.to }) : Promise.resolve({ data: [], error: null }),
+      supabase.rpc('rpc_attendance_log', {
+        p_from: range.from,
+        p_to: range.to,
+        p_employee_id: isOwner && logEmployee ? logEmployee : null,
+      }),
     ]);
     if (sumRes.error) setError(sumRes.error.message);
     setSummary((sumRes.data ?? []) as AttendanceSummaryRow[]);
     setPayroll(((payRes as { data: PayrollRow[] | null }).data ?? []) as PayrollRow[]);
+    if (logRes.error) setError(logRes.error.message);
+    setLog(((logRes.data ?? []) as AttendanceLogRow[]));
     setLoading(false);
-  }, [range.from, range.to, isOwner]);
+  }, [range.from, range.to, isOwner, logEmployee]);
 
   useEffect(() => {
     if (tab === 'team') return;
@@ -187,9 +204,14 @@ export function EmployeesPanel({
     setNotice('');
     startTransition(async () => {
       try {
-        await attendancePunchAction({ employee_id: emp.id, action });
+        const row = (await attendancePunchAction({ employee_id: emp.id, action })) as
+          | { check_in?: string | null; check_out?: string | null }
+          | null;
+        const stamp = action === 'in' ? row?.check_in : row?.check_out;
         setNotice(
-          action === 'in' ? `تم تسجيل حضور ${emp.full_name}` : `تم تسجيل انصراف ${emp.full_name}`
+          action === 'in'
+            ? `تم تسجيل حضور ${emp.full_name} — ${formatTime(stamp ?? new Date())}`
+            : `تم تسجيل انصراف ${emp.full_name} — ${formatTime(stamp ?? new Date())}`
         );
         router.refresh();
         if (tab !== 'team') load();
@@ -209,7 +231,11 @@ export function EmployeesPanel({
           work_date: iso(new Date()),
           status,
         });
-        setNotice(`تم تسجيل «${STATUS_LABEL[status]}» لـ${emp.full_name} النهارده`);
+        setNotice(
+          `تم تسجيل «${STATUS_LABEL[status]}» لـ${emp.full_name} — ${formatDate(new Date())} · ${formatTime(
+            new Date()
+          )}`
+        );
         router.refresh();
         if (tab !== 'team') load();
       } catch (e) {
@@ -239,6 +265,7 @@ export function EmployeesPanel({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <AttendanceClock />
           {!isOwner && myEmployee && (
             <button
               type="button"
@@ -246,7 +273,9 @@ export function EmployeesPanel({
               onClick={() => punch(myEmployee, myEmployee.today_check_in && !myEmployee.today_check_out ? 'out' : 'in')}
               disabled={pending}
             >
-              {myEmployee.today_check_in && !myEmployee.today_check_out ? 'تسجيل انصرافي' : 'تسجيل حضوري'}
+              {myEmployee.today_check_in && !myEmployee.today_check_out
+                ? `تسجيل انصرافي — ${formatTime(new Date(now))}`
+                : `تسجيل حضوري — ${formatTime(new Date(now))}`}
             </button>
           )}
           {isOwner && (
@@ -318,29 +347,58 @@ export function EmployeesPanel({
                       </span>
                     </div>
 
+                    <div className="grid grid-cols-3 gap-1.5 rounded-lg bg-olive-50 px-2 py-1.5 text-center text-[11px] dark:bg-olive-900/30">
+                      <div>
+                        <p className="text-[10px] text-olive-400">دخول</p>
+                        <p className="font-bold tabular-nums text-olive-700 dark:text-olive-200">
+                          {formatTime(emp.today_check_in)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-olive-400">خروج</p>
+                        <p className="font-bold tabular-nums text-olive-700 dark:text-olive-200">
+                          {formatTime(emp.today_check_out)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-olive-400">المدة</p>
+                        <p className={`font-bold tabular-nums ${open ? 'text-emerald-600 dark:text-emerald-400' : 'text-olive-700 dark:text-olive-200'}`}>
+                          {formatHours(
+                            emp.today_check_in
+                              ? ((emp.today_check_out ? new Date(emp.today_check_out).getTime() : now) -
+                                  new Date(emp.today_check_in).getTime()) /
+                                  3600000
+                              : null
+                          )}
+                        </p>
+                      </div>
+                    </div>
+
                     <div className="flex items-center justify-between rounded-lg bg-olive-50 px-2 py-1.5 text-[11px] text-olive-600 dark:bg-olive-900/30 dark:text-olive-300">
                       <span>{SALARY_LABEL[emp.salary_type]} · {formatMoney(emp.salary_amount)}</span>
                       <span>{emp.work_hours_per_day} ساعة/يوم</span>
                     </div>
 
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="grid grid-cols-2 gap-1.5">
                       {isOwner || emp.profile_id === userId ? (
                         <>
                           <button
                             type="button"
-                            className="rounded-lg bg-green-600 px-2 py-1 text-[11px] font-bold text-white disabled:opacity-50"
+                            className="rounded-lg bg-green-600 px-2 py-1.5 text-[11px] font-bold text-white disabled:opacity-40"
                             onClick={() => punch(emp, 'in')}
                             disabled={pending || Boolean(emp.today_check_in)}
+                            title={`يسجّل الحضور بتوقيت ${formatTime(new Date(now))}`}
                           >
-                            حضور
+                            حضور {formatTime(new Date(now))}
                           </button>
                           <button
                             type="button"
-                            className="rounded-lg bg-amber-600 px-2 py-1 text-[11px] font-bold text-white disabled:opacity-50"
+                            className="rounded-lg bg-amber-600 px-2 py-1.5 text-[11px] font-bold text-white disabled:opacity-40"
                             onClick={() => punch(emp, 'out')}
                             disabled={pending || !open}
+                            title={`يسجّل الانصراف بتوقيت ${formatTime(new Date(now))}`}
                           >
-                            انصراف
+                            انصراف {formatTime(new Date(now))}
                           </button>
                         </>
                       ) : null}
@@ -351,6 +409,7 @@ export function EmployeesPanel({
                             className="rounded-lg bg-red-100 px-2 py-1 text-[11px] font-bold text-red-700 dark:bg-red-900/40 dark:text-red-300"
                             onClick={() => mark(emp, 'absent')}
                             disabled={pending}
+                            title={`يسجّل غياب اليوم ${formatDate(new Date())} — ${formatTime(new Date(now))}`}
                           >
                             غياب
                           </button>
@@ -359,6 +418,7 @@ export function EmployeesPanel({
                             className="rounded-lg bg-amber-100 px-2 py-1 text-[11px] font-bold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"
                             onClick={() => mark(emp, 'leave')}
                             disabled={pending}
+                            title={`يسجّل أجازة اليوم ${formatDate(new Date())} — ${formatTime(new Date(now))}`}
                           >
                             أجازة
                           </button>
@@ -435,6 +495,7 @@ export function EmployeesPanel({
           </div>
 
           {tab === 'attendance' && (
+            <>
             <div className="card overflow-x-auto p-4">
               {summary.length === 0 ? (
                 <p className="py-8 text-center text-sm text-olive-400">لا توجد بيانات في هذه الفترة</p>
@@ -468,6 +529,93 @@ export function EmployeesPanel({
                 </table>
               )}
             </div>
+
+            {/* ===== سجل الحضور بالتوقيتات ===== */}
+            <div className="card overflow-x-auto p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-olive-800 dark:text-olive-50">سجل الحضور بالتوقيتات</h2>
+                  <p className="text-[11px] text-olive-500 dark:text-olive-400">
+                    دخول وخروج كل يوم والفرق بالساعات ووقت التسجيل — بتوقيت القاهرة
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {isOwner && (
+                    <select
+                      className="input !w-auto !py-1.5 text-xs"
+                      value={logEmployee}
+                      onChange={(e) => setLogEmployee(e.target.value)}
+                      aria-label="تصفية بالموظف"
+                    >
+                      <option value="">كل الموظفين</option>
+                      {employees.map((emp) => (
+                        <option key={emp.id} value={emp.id}>
+                          {emp.full_name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <AttendanceClock label="الآن" className="!py-1" />
+                </div>
+              </div>
+
+              {log.length === 0 ? (
+                <p className="py-8 text-center text-sm text-olive-400">لا توجد حركات حضور في هذه الفترة</p>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-olive-200 text-xs text-olive-500 dark:border-olive-800">
+                      <th className="py-2 pr-2 text-right font-semibold">التاريخ</th>
+                      {isOwner && <th className="py-2 text-right font-semibold">الموظف</th>}
+                      <th className="py-2 text-center font-semibold">دخول</th>
+                      <th className="py-2 text-center font-semibold">خروج</th>
+                      <th className="py-2 text-center font-semibold">الساعات</th>
+                      <th className="py-2 text-center font-semibold">الحالة</th>
+                      <th className="py-2 text-center font-semibold">وقت التسجيل</th>
+                      <th className="py-2 text-right font-semibold">ملاحظة</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {log.map((row) => (
+                      <tr
+                        key={`${row.employee_id}-${row.work_date}`}
+                        className="border-b border-olive-100 text-xs dark:border-olive-900/50"
+                      >
+                        <td className="py-2 pr-2 whitespace-nowrap">
+                          <p className="font-bold text-olive-800 dark:text-olive-50">{formatDate(row.work_date)}</p>
+                          <p className="text-[10px] text-olive-400">{formatWeekday(row.work_date)}</p>
+                        </td>
+                        {isOwner && (
+                          <td className="py-2 pr-2">
+                            <Link href={`/employees/${row.employee_id}`} className="font-semibold text-olive-700 hover:underline dark:text-olive-200">
+                              {row.full_name}
+                            </Link>
+                            <p className="text-[10px] text-olive-400">{row.job_title}</p>
+                          </td>
+                        )}
+                        <td className="py-2 text-center font-bold tabular-nums text-green-700 dark:text-green-400">
+                          {formatTime(row.check_in)}
+                        </td>
+                        <td className="py-2 text-center font-bold tabular-nums text-amber-700 dark:text-amber-400">
+                          {formatTime(row.check_out)}
+                        </td>
+                        <td className="py-2 text-center tabular-nums">{row.hours != null ? formatHours(row.hours) : '—'}</td>
+                        <td className="py-2 text-center">
+                          <span className={`rounded-lg px-2 py-0.5 text-[10px] font-bold ${STATUS_CLASS[row.status] ?? ''}`}>
+                            {STATUS_LABEL[row.status] ?? row.status}
+                          </span>
+                        </td>
+                        <td className="py-2 text-center tabular-nums text-olive-500 dark:text-olive-400">
+                          {formatTime(row.marked_at)}
+                        </td>
+                        <td className="py-2 text-right text-[11px] text-olive-400">{row.note || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+            </>
           )}
 
           {tab === 'payroll' && (
