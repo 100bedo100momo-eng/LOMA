@@ -39,6 +39,16 @@ import {
   createCollectionSchema,
   changePasswordSchema,
   settingsSchema,
+  attendanceSessionSchema,
+  attendanceSessionDeleteSchema,
+  terminateEmployeeSchema,
+  rehireEmployeeSchema,
+  hourlyPaySchema,
+  payrollSetPaidSchema,
+  adjustmentUpdateSchema,
+  expenseCategorySchema,
+  compositeSchema,
+  supplierSchema,
 } from './validation';
 import { roundMoney, roundWeight } from './format';
 import { shiftLabel, shiftPeriod, shiftPeriodFromHour } from './shifts';
@@ -285,7 +295,8 @@ export async function adjustStockAction(input: unknown) {
 /** جرد — تسوية حسب الفرق */
 export async function countStockAction(input: unknown) {
   const parsed = countStockSchema.parse(input);
-  const { userId, name } = await checkPermission(['inventory']);
+  // الجرد للمالك فقط (مطلوب في 0015): أمين المخزن لا يعدّل أرصدة الجرد
+  const { userId, name } = await checkRole(['owner']);
 
   const { data, error } = await supabaseServer.rpc('rpc_count_stock', {
     p_product_id: parsed.product_id,
@@ -1059,6 +1070,8 @@ export async function saveEmployeeAction(input: unknown) {
       photo_url: parsed.photo_url ?? null,
       active: parsed.active,
       notes: parsed.notes ?? null,
+      hours_mode: parsed.hours_mode,
+      monthly_hours: parsed.monthly_hours,
     },
   });
 
@@ -1217,4 +1230,212 @@ export async function markPayrollPaidAction(input: unknown) {
   revalidatePath('/accounts');
   revalidatePath('/employees');
   return firstRow(data);
+}
+
+/* ============================================================================
+ * 0015 — جلسات الحضور المتعددة · التسريح · صرف الساعات · تصنيفات المصروفات
+ * ==========================================================================*/
+
+/** إضافة/تعديل جلسة حضور (المالك) */
+export async function attendanceSessionSaveAction(input: unknown) {
+  const parsed = attendanceSessionSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_attendance_session_save', {
+    p_id: parsed.id ?? null,
+    p_employee_id: parsed.employee_id,
+    p_work_date: parsed.work_date,
+    p_check_in: parsed.check_in,
+    p_check_out: parsed.check_out ?? null,
+    p_note: parsed.note ?? null,
+  });
+  if (error) throw new ActionError(error.message || 'فشل حفظ الجلسة');
+
+  await audit(userId, name, 'attendance_session_save', 'attendance_sessions', parsed.id ?? null, {
+    employee_id: parsed.employee_id,
+    work_date: parsed.work_date,
+  });
+  revalidatePath('/employees');
+  revalidatePath(`/employees/${parsed.employee_id}`);
+  return firstRow(data);
+}
+
+/** حذف جلسة حضور (المالك) */
+export async function attendanceSessionDeleteAction(input: unknown) {
+  const parsed = attendanceSessionDeleteSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { error } = await supabaseServer.rpc('rpc_attendance_session_delete', { p_id: parsed.id });
+  if (error) throw new ActionError(error.message || 'فشل حذف الجلسة');
+
+  await audit(userId, name, 'attendance_session_delete', 'attendance_sessions', parsed.id, {});
+  revalidatePath('/employees');
+  return { ok: true };
+}
+
+/** تسريح/طرد موظف (المالك) — مع الاحتفاظ بكل السجلات المالية */
+export async function terminateEmployeeAction(input: unknown) {
+  const parsed = terminateEmployeeSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_employee_terminate', {
+    p_employee_id: parsed.employee_id,
+    p_reason: parsed.reason,
+    p_date: parsed.date ?? new Date().toISOString().slice(0, 10),
+  });
+  if (error) throw new ActionError(error.message || 'فشل تسريح الموظف');
+
+  await audit(userId, name, 'employee_terminate', 'employees', parsed.employee_id, {
+    reason: parsed.reason,
+  });
+  revalidatePath('/employees');
+  revalidatePath(`/employees/${parsed.employee_id}`);
+  return firstRow(data);
+}
+
+/** إعادة تعيين موظف مسرّح (المالك) */
+export async function rehireEmployeeAction(input: unknown) {
+  const parsed = rehireEmployeeSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_employee_rehire', {
+    p_employee_id: parsed.employee_id,
+    p_date: parsed.date ?? new Date().toISOString().slice(0, 10),
+  });
+  if (error) throw new ActionError(error.message || 'فشل إعادة التعيين');
+
+  await audit(userId, name, 'employee_rehire', 'employees', parsed.employee_id, {});
+  revalidatePath('/employees');
+  revalidatePath(`/employees/${parsed.employee_id}`);
+  return firstRow(data);
+}
+
+/** صرف مستحق الساعات لفترة (المالك) — يسجّل في hourly_payouts وشجرة الحسابات */
+export async function payHourlyAction(input: unknown) {
+  const parsed = hourlyPaySchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_hourly_pay', {
+    p_employee_id: parsed.employee_id,
+    p_from: parsed.from,
+    p_to: parsed.to,
+    p_note: parsed.note ?? null,
+  });
+  if (error) throw new ActionError(error.message || 'فشل صرف مستحق الساعات');
+
+  const row = firstRow<{ id?: string; amount?: number; hours?: number }>(data);
+  await audit(userId, name, 'hourly_pay', 'hourly_payouts', row?.id ?? null, {
+    employee_id: parsed.employee_id,
+    hours: row?.hours ?? null,
+    amount: row?.amount ?? null,
+  });
+  revalidatePath('/employees');
+  revalidatePath(`/employees/${parsed.employee_id}`);
+  revalidatePath('/accounts');
+  return row;
+}
+
+/** تعديل المبلغ المصروف فعلاً في سجل مرتب (المالك) — يعيد حساب القيود لحظياً */
+export async function setPayrollPaidAction(input: unknown) {
+  const parsed = payrollSetPaidSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_payroll_set_paid', {
+    p_payment_id: parsed.payment_id,
+    p_paid_amount: roundMoney(parsed.paid_amount),
+  });
+  if (error) throw new ActionError(error.message || 'فشل تعديل المبلغ المصروف');
+
+  await audit(userId, name, 'payroll_set_paid', 'payroll_payments', parsed.payment_id, {
+    paid_amount: parsed.paid_amount,
+  });
+  revalidatePath('/employees');
+  revalidatePath('/accounts');
+  return firstRow(data);
+}
+
+/** تعديل سلفة/خصم/مكافأة قائمة (المالك) — يُحدّث كشف الحساب والقيود */
+export async function updateEmployeeAdjustmentAction(input: unknown) {
+  const parsed = adjustmentUpdateSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_employee_adjustment_update', {
+    p_id: parsed.id,
+    p_amount: roundMoney(parsed.amount),
+    p_reason: parsed.reason ?? null,
+    p_effective_date: parsed.effective_date ?? null,
+  });
+  if (error) throw new ActionError(error.message || 'فشل تعديل الحركة');
+
+  await audit(userId, name, 'adjustment_update', 'employee_adjustments', parsed.id, {
+    amount: parsed.amount,
+  });
+  revalidatePath('/employees');
+  revalidatePath('/accounts');
+  return firstRow(data);
+}
+
+/** إضافة/تعديل تصنيف مصروف وربطه بحساب (المالك) */
+export async function saveExpenseCategoryAction(input: unknown) {
+  const parsed = expenseCategorySchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_expense_category_save', {
+    p_id: parsed.id ?? null,
+    p_name: parsed.name,
+    p_account_code: parsed.account_code,
+    p_kind: parsed.kind ?? null,
+  });
+  if (error) throw new ActionError(error.message || 'فشل حفظ التصنيف');
+
+  await audit(userId, name, 'expense_category_save', 'expense_categories', firstRow<{ id?: string }>(data)?.id ?? null, {
+    name: parsed.name,
+    account_code: parsed.account_code,
+  });
+  revalidatePath('/expenses');
+  return firstRow(data);
+}
+
+/** حفظ تركيبة منتج مجمّع (المالك) */
+export async function saveCompositeAction(input: unknown) {
+  const parsed = compositeSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { error } = await supabaseServer.rpc('rpc_composite_save', {
+    p_parent_id: parsed.parent_id,
+    p_items: parsed.items.map((it) => ({ component_id: it.component_id, quantity: it.quantity })),
+    p_is_composite: parsed.is_composite,
+  });
+  if (error) throw new ActionError(error.message || 'فشل حفظ التركيبة');
+
+  await audit(userId, name, 'composite_save', 'products', parsed.parent_id, {
+    components: parsed.items.length,
+  });
+  revalidatePath('/products');
+  revalidatePath('/inventory');
+  revalidatePath('/cashier');
+  return { ok: true };
+}
+
+/** إضافة/تعديل مورد (المالك) */
+export async function saveSupplierAction(input: unknown) {
+  const parsed = supplierSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const payload = {
+    name: parsed.name,
+    phone: parsed.phone ?? null,
+    address: parsed.address ?? null,
+    notes: parsed.notes ?? null,
+  };
+
+  const { data, error } = parsed.id
+    ? await supabaseAdmin.from('suppliers').update(payload).eq('id', parsed.id).select('id').single()
+    : await supabaseAdmin.from('suppliers').insert(payload).select('id').single();
+  if (error) throw new ActionError(error.message || 'فشل حفظ المورد');
+
+  await audit(userId, name, parsed.id ? 'supplier_update' : 'supplier_create', 'suppliers', data.id, payload);
+  revalidatePath('/suppliers');
+  revalidatePath('/purchases');
+  return { ok: true, id: data.id as string };
 }

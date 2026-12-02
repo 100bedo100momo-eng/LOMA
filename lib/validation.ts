@@ -334,6 +334,10 @@ export const employeeSchema = z.object({
   photo_url: z.string().max(500).optional(),
   active: z.boolean().default(true),
   notes: z.string().trim().max(300).optional(),
+  /** نظام الساعات: يومي أو شهري (0015) */
+  hours_mode: z.enum(['daily', 'monthly']).default('daily'),
+  /** الساعات الشهرية المطلوبة — تُستخدم في نظام الساعات الشهري */
+  monthly_hours: z.coerce.number().min(1).max(744).default(208),
 });
 
 export const attendancePunchSchema = z.object({
@@ -374,3 +378,89 @@ export const payrollSettleSchema = z.object({
 });
 
 export const payrollPaySchema = z.object({ payment_id: z.string().uuid() });
+
+/* ===== ميزات 0015: جلسات الحضور · التسريح · صرف الساعات · تصنيفات المصاريف · التركيبات ===== */
+
+/** جلسة حضور واحدة (دخول/خروج) — التوقيتات ISO كاملة */
+export const attendanceSessionSchema = z.object({
+  id: z.string().uuid().optional(),
+  employee_id: z.string().uuid(),
+  work_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'تاريخ غير صالح'),
+  check_in: z.string().min(10, 'وقت الدخول مطلوب'),
+  check_out: z.string().min(10).nullable().optional(),
+  note: z.string().trim().max(200).nullable().optional(),
+});
+
+export const attendanceSessionDeleteSchema = z.object({ id: z.string().uuid() });
+
+/** تسريح موظف */
+export const terminateEmployeeSchema = z.object({
+  employee_id: z.string().uuid(),
+  reason: textSchema(300),
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'تاريخ غير صالح')
+    .optional(),
+});
+
+export const rehireEmployeeSchema = z.object({
+  employee_id: z.string().uuid(),
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'تاريخ غير صالح')
+    .optional(),
+});
+
+/** صرف مستحق الساعات لفترة */
+export const hourlyPaySchema = z.object({
+  employee_id: z.string().uuid(),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'تاريخ غير صالح'),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'تاريخ غير صالح'),
+  note: z.string().trim().max(300).optional(),
+});
+
+/** تعديل المبلغ المصروف من سجل مرتب */
+export const payrollSetPaidSchema = z.object({
+  payment_id: z.string().uuid(),
+  paid_amount: moneySchema,
+});
+
+/** تعديل سلفة/خصم/مكافأة */
+export const adjustmentUpdateSchema = z.object({
+  id: z.string().uuid(),
+  amount: z.coerce.number().positive('المبلغ لازم يكون أكبر من صفر'),
+  reason: z.string().trim().max(300).optional(),
+  effective_date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'تاريخ غير صالح')
+    .optional(),
+});
+
+/** تصنيف مصروف مرتبط بشجرة الحسابات */
+export const expenseCategorySchema = z.object({
+  id: z.string().uuid().optional(),
+  name: textSchema(60),
+  account_code: z.string().trim().min(3).max(10),
+  kind: z.string().trim().max(20).optional(),
+});
+
+/** مكوّن داخل تركيبة منتج */
+export const compositeComponentSchema = z.object({
+  component_id: z.string().uuid(),
+  quantity: z.coerce.number().positive('كمية المكوّن لازم تكون أكبر من صفر'),
+});
+
+export const compositeSchema = z.object({
+  parent_id: z.string().uuid(),
+  is_composite: z.boolean().default(true),
+  items: z.array(compositeComponentSchema).default([]),
+});
+
+/** مورد */
+export const supplierSchema = z.object({
+  id: z.string().uuid().optional(),
+  name: textSchema(120),
+  phone: z.string().trim().max(30).optional(),
+  address: z.string().trim().max(200).optional(),
+  notes: z.string().trim().max(300).optional(),
+});

@@ -26,7 +26,7 @@ export default function PurchasesPage() {
   const load = useCallback(async () => {
     const [p, u, s] = await Promise.all([
       supabase.from('products').select('id, name, unit').is('deleted_at', null).eq('archived', false).order('name'),
-      supabase.from('purchase_units').select('id, name, factor'),
+      supabase.from('purchase_units').select('id, name, ratio'),
       supabase.from('suppliers').select('id, name, phone').eq('active', true).order('name'),
     ]);
     setProducts((p.data ?? []) as Product[]);
@@ -170,7 +170,7 @@ export default function PurchasesPage() {
                   <option value="">وحدة…</option>
                   {units.map((u) => (
                     <option key={u.id} value={u.id}>
-                      {u.name} ({u.factor} كجم)
+                      {u.name} (×{u.ratio})
                     </option>
                   ))}
                 </select>

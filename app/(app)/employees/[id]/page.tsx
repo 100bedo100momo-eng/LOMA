@@ -3,8 +3,17 @@ import { notFound } from 'next/navigation';
 import { requirePermission } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
 import { EmployeeMediaUploader } from '@/components/EmployeeMediaUploader';
+import { EmployeeAdmin } from '@/components/EmployeeAdmin';
 import { formatDate, formatDateTime, formatHours, formatMoney, formatTime } from '@/lib/format';
-import type { AttendanceSummaryRow, Employee, EmployeeStatement } from '@/lib/types';
+import type {
+  AttendanceSessionRow,
+  AttendanceSummaryRow,
+  Employee,
+  EmployeeAdjustment,
+  EmployeeHoursRow,
+  EmployeeStatement,
+  PayrollPaymentRow,
+} from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,7 +59,20 @@ export default async function EmployeeProfilePage({ params }: { params: Promise<
   if (!employeeRow) notFound();
   const employee = employeeRow as Employee;
 
-  const [{ data: history }, { data: summary }, { data: statementData }, signedId, signedPhoto] = await Promise.all([
+  const monthFrom = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10);
+  const monthTo = new Date().toISOString().slice(0, 10);
+
+  const [
+    { data: history },
+    { data: summary },
+    { data: statementData },
+    signedId,
+    signedPhoto,
+    { data: hoursData },
+    { data: sessionsData },
+    { data: paymentsData },
+    { data: adjustmentsData },
+  ] = await Promise.all([
     supabaseServer
       .from('attendance')
       .select('id, work_date, check_in, check_out, status, note')
@@ -68,12 +90,29 @@ export default async function EmployeeProfilePage({ params }: { params: Promise<
     employee.photo_url
       ? supabaseServer.storage.from('hr').createSignedUrl(employee.photo_url, 60 * 60)
       : Promise.resolve({ data: null }),
+    supabaseServer.rpc('rpc_employee_hours', { p_employee_id: id, p_from: monthFrom, p_to: monthTo }),
+    supabaseServer.rpc('rpc_attendance_sessions', { p_from: monthFrom, p_to: monthTo, p_employee_id: id }),
+    supabaseServer
+      .from('payroll_payments')
+      .select('*')
+      .eq('employee_id', id)
+      .order('period_to', { ascending: false })
+      .limit(12),
+    supabaseServer.rpc('rpc_employee_adjustments_list', { p_employee_id: id }),
   ]);
 
   const rows = (summary ?? []) as AttendanceSummaryRow[];
   const mine = rows.find((row) => row.employee_id === id) ?? null;
   const attendance = (history ?? []) as AttendanceRow[];
   const statement = ((statementData as EmployeeStatement[] | null)?.[0] ?? null) as EmployeeStatement | null;
+  const hoursRow = ((hoursData as EmployeeHoursRow[] | null)?.[0] ?? null) as EmployeeHoursRow | null;
+  const sessions = (sessionsData ?? []) as AttendanceSessionRow[];
+  const payments = ((paymentsData ?? []) as PayrollPaymentRow[]).map((p) => ({
+    ...p,
+    remaining: Number(p.net ?? 0) - Number(p.paid_amount ?? 0),
+  }));
+  const adjustments = (adjustmentsData ?? []) as EmployeeAdjustment[];
+  const terminated = employee.status === 'terminated';
 
   const PAY_STATUS: Record<string, { label: string; cls: string }> = {
     none: { label: 'لا يوجد مرتب مستحق', cls: 'bg-olive-100 text-olive-600 dark:bg-olive-900/40 dark:text-olive-300' },
@@ -95,15 +134,25 @@ export default async function EmployeeProfilePage({ params }: { params: Promise<
             {formatMoney(employee.salary_amount)}
           </p>
         </div>
-        <span
-          className={`rounded-xl px-3 py-1.5 text-xs font-bold ${
-            employee.active
-              ? 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300'
-              : 'bg-olive-100 text-olive-500 dark:bg-olive-900/40 dark:text-olive-300'
-          }`}
-        >
-          {employee.active ? 'موظف نشط' : 'موقوف'}
-        </span>
+        <div className="flex flex-col items-end gap-1">
+          <span
+            className={`rounded-xl px-3 py-1.5 text-xs font-bold ${
+              terminated
+                ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'
+                : employee.active
+                  ? 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300'
+                  : 'bg-olive-100 text-olive-500 dark:bg-olive-900/40 dark:text-olive-300'
+            }`}
+          >
+            {terminated ? 'مفصول / مسرّح' : employee.active ? 'موظف نشط' : 'موقوف'}
+          </span>
+          {terminated && (
+            <span className="text-[10px] font-semibold text-red-600 dark:text-red-400">
+              {employee.termination_reason || 'بدون سبب مسجّل'}
+              {employee.terminated_at ? ` · ${formatDate(employee.terminated_at)}` : ''}
+            </span>
+          )}
+        </div>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
@@ -117,6 +166,10 @@ export default async function EmployeeProfilePage({ params }: { params: Promise<
             <Info label="تاريخ الميلاد" value={employee.birth_date ? formatDate(employee.birth_date) : '—'} />
             <Info label="تاريخ التعيين" value={employee.hire_date ? formatDate(employee.hire_date) : '—'} />
             <Info label="ساعات العمل اليومية" value={`${employee.work_hours_per_day} ساعة`} />
+            <Info
+              label="نظام الساعات"
+              value={employee.hours_mode === 'monthly' ? `شهري · ${employee.monthly_hours} ساعة/شهر` : 'يومي'}
+            />
             <Info label="ملاحظات" value={employee.notes || '—'} />
           </dl>
 
@@ -273,6 +326,27 @@ export default async function EmployeeProfilePage({ params }: { params: Promise<
           </div>
         </div>
       </div>
+
+      {isOwner && (
+        <div className="card p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-olive-800 dark:text-olive-50">لوحة التحكم الكاملة (مالك)</h2>
+              <p className="text-[11px] text-olive-500 dark:text-olive-400">
+                أي تعديل هنا يعيد حساب صافي المستحق وكشف الحساب وشجرة الحسابات فور الحفظ — الفترة {monthFrom} → {monthTo}
+              </p>
+            </div>
+          </div>
+          <EmployeeAdmin
+            employee={employee}
+            hours={hoursRow}
+            sessions={sessions}
+            payments={payments}
+            adjustments={adjustments}
+            range={{ from: monthFrom, to: monthTo }}
+          />
+        </div>
+      )}
     </div>
   );
 }

@@ -82,6 +82,12 @@ jobs:
             grep -o 'الموظفون والحضور\|موظف جديد\|كشف رواتب\|الموظفون والحضور' /tmp/emp.html | sort -u | head -4
             echo "-- owner product delete button --"
             curl -sS -H "Cookie: $COOKIE" "$SITE/products" | grep -o 'حذف المنتج\|🗑 حذف\|أرشفة' | sort -u | head -4
+            echo "-- expenses categories (0015) --"
+            curl -sS -H "Cookie: $COOKIE" "$SITE/expenses" | grep -o 'مصاريف خامات\|مصاريف ثابتة\|+ تصنيف' | sort -u | head -4
+            echo "-- suppliers multi-pull (0015) --"
+            curl -sS -H "Cookie: $COOKIE" "$SITE/suppliers" | grep -o 'سحب أصناف\|مورد جديد' | sort -u | head -3
+            echo "-- inventory composite (0015) --"
+            curl -sS -H "Cookie: $COOKIE" "$SITE/inventory" | grep -o 'منتجات مجمّعة\|تقرير مجمّع' | sort -u | head -3
             echo "-- water cursor markup --"
             curl -sS -H "Cookie: $COOKIE" "$SITE/cashier" | grep -o 'water-cursor' | sort -u | head -2
             echo "-- mobile bar markup on /dashboard --"
