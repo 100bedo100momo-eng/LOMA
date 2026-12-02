@@ -5,11 +5,25 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Modal } from '@/components/ui';
 import { supabase } from '@/lib/supabase/client';
-import { attendanceMarkAction, attendancePunchAction, saveEmployeeAction } from '@/lib/actions';
+import {
+  attendanceMarkAction,
+  attendancePunchAction,
+  payHourlyAction,
+  rehireEmployeeAction,
+  saveEmployeeAction,
+  terminateEmployeeAction,
+} from '@/lib/actions';
 import { ActionError } from '@/lib/errors';
 import { AttendanceClock } from '@/components/AttendanceClock';
 import { formatDate, formatHours, formatMoney, formatTime, formatWeekday } from '@/lib/format';
-import type { AttendanceLogRow, AttendanceSummaryRow, Employee, PayrollRow } from '@/lib/types';
+import type {
+  AttendanceLogRow,
+  AttendanceSummaryRow,
+  Employee,
+  HoursMode,
+  HourlyDueRow,
+  PayrollRow,
+} from '@/lib/types';
 
 type Tab = 'team' | 'attendance' | 'payroll';
 type RangeKey = 'week' | 'month' | 'custom';
@@ -78,6 +92,12 @@ export function EmployeesPanel({
   const [loading, setLoading] = useState(false);
   const [log, setLog] = useState<AttendanceLogRow[]>([]);
   const [logEmployee, setLogEmployee] = useState('');
+  /** مستحقات الساعات لكل الموظفين في الفترة المختارة (0015) */
+  const [hourly, setHourly] = useState<HourlyDueRow[]>([]);
+  /** مودال التسريح (المالك) */
+  const [terminating, setTerminating] = useState<Employee | null>(null);
+  const [termReason, setTermReason] = useState('');
+  const [termDate, setTermDate] = useState(iso(new Date()));
   /** يتحرك كل ٣٠ ثانية حتى تظهر الساعات الجارية والتوقيت على الأزرار */
   const [now, setNow] = useState(() => Date.now());
 
@@ -99,6 +119,8 @@ export function EmployeesPanel({
     salary_type: 'monthly',
     salary_amount: '',
     work_hours_per_day: '8',
+    hours_mode: 'daily' as HoursMode,
+    monthly_hours: '208',
     notes: '',
     active: true,
   });
@@ -109,7 +131,7 @@ export function EmployeesPanel({
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
-    const [sumRes, payRes, logRes] = await Promise.all([
+    const [sumRes, payRes, logRes, hourlyRes] = await Promise.all([
       supabase.rpc('rpc_attendance_summary', { p_from: range.from, p_to: range.to }),
       isOwner ? supabase.rpc('rpc_payroll', { p_from: range.from, p_to: range.to }) : Promise.resolve({ data: [], error: null }),
       supabase.rpc('rpc_attendance_log', {
@@ -117,12 +139,14 @@ export function EmployeesPanel({
         p_to: range.to,
         p_employee_id: isOwner && logEmployee ? logEmployee : null,
       }),
+      isOwner ? supabase.rpc('rpc_hourly_due', { p_from: range.from, p_to: range.to }) : Promise.resolve({ data: [], error: null }),
     ]);
     if (sumRes.error) setError(sumRes.error.message);
     setSummary((sumRes.data ?? []) as AttendanceSummaryRow[]);
     setPayroll(((payRes as { data: PayrollRow[] | null }).data ?? []) as PayrollRow[]);
     if (logRes.error) setError(logRes.error.message);
     setLog(((logRes.data ?? []) as AttendanceLogRow[]));
+    setHourly(((hourlyRes as { data: HourlyDueRow[] | null }).data ?? []) as HourlyDueRow[]);
     setLoading(false);
   }, [range.from, range.to, isOwner, logEmployee]);
 
@@ -144,6 +168,8 @@ export function EmployeesPanel({
       salary_type: 'monthly',
       salary_amount: '',
       work_hours_per_day: '8',
+      hours_mode: 'daily',
+      monthly_hours: '208',
       notes: '',
       active: true,
     });
@@ -164,6 +190,8 @@ export function EmployeesPanel({
       salary_type: emp.salary_type,
       salary_amount: String(emp.salary_amount ?? ''),
       work_hours_per_day: String(emp.work_hours_per_day ?? 8),
+      hours_mode: (emp.hours_mode ?? 'daily') as HoursMode,
+      monthly_hours: String(emp.monthly_hours ?? 208),
       notes: emp.notes ?? '',
       active: emp.active,
     });
@@ -187,6 +215,8 @@ export function EmployeesPanel({
           salary_type: form.salary_type,
           salary_amount: form.salary_amount || 0,
           work_hours_per_day: form.work_hours_per_day || 8,
+          hours_mode: form.hours_mode,
+          monthly_hours: form.monthly_hours || 208,
           notes: form.notes,
           active: form.active,
         });
@@ -244,6 +274,57 @@ export function EmployeesPanel({
     });
   }
 
+  /** صرف مستحق الساعات لفترة (المالك) */
+  function payHours(emp: { employee_id: string; full_name: string }) {
+    setError('');
+    setNotice('');
+    startTransition(async () => {
+      try {
+        const row = await payHourlyAction({ employee_id: emp.employee_id, from: range.from, to: range.to });
+        setNotice(`تم صرف ${formatMoney(Number(row?.amount ?? 0))} لـ${emp.full_name} عن ${Number(row?.hours ?? 0)} ساعة`);
+        await load();
+        router.refresh();
+      } catch (e) {
+        setError(e instanceof ActionError ? e.message : 'فشل صرف مستحق الساعات');
+      }
+    });
+  }
+
+  /** تسريح موظف (المالك) */
+  function confirmTerminate() {
+    if (!terminating) return;
+    setError('');
+    setNotice('');
+    startTransition(async () => {
+      try {
+        await terminateEmployeeAction({ employee_id: terminating.id, reason: termReason, date: termDate });
+        setNotice(`تم تسريح ${terminating.full_name} — السجلات المالية محفوظة في الأرشيف`);
+        setTerminating(null);
+        setTermReason('');
+        router.refresh();
+        load();
+      } catch (e) {
+        setError(e instanceof ActionError ? e.message : 'فشل تسريح الموظف');
+      }
+    });
+  }
+
+  /** إعادة تعيين موظف مسرّح */
+  function rehire(emp: Employee) {
+    setError('');
+    setNotice('');
+    startTransition(async () => {
+      try {
+        await rehireEmployeeAction({ employee_id: emp.id });
+        setNotice(`تم إرجاع ${emp.full_name} للعمل`);
+        router.refresh();
+        load();
+      } catch (e) {
+        setError(e instanceof ActionError ? e.message : 'فشل إعادة التعيين');
+      }
+    });
+  }
+
   const payrollTotals = payroll.reduce(
     (acc, row) => ({
       gross: acc.gross + Number(row.gross || 0),
@@ -270,10 +351,15 @@ export function EmployeesPanel({
             <button
               type="button"
               className="btn-primary !py-2 text-xs"
-              onClick={() => punch(myEmployee, myEmployee.today_check_in && !myEmployee.today_check_out ? 'out' : 'in')}
+              onClick={() =>
+                punch(
+                  myEmployee,
+                  myEmployee.open_session ?? Boolean(myEmployee.today_check_in && !myEmployee.today_check_out) ? 'out' : 'in'
+                )
+              }
               disabled={pending}
             >
-              {myEmployee.today_check_in && !myEmployee.today_check_out
+              {(myEmployee.open_session ?? Boolean(myEmployee.today_check_in && !myEmployee.today_check_out))
                 ? `تسجيل انصرافي — ${formatTime(new Date(now))}`
                 : `تسجيل حضوري — ${formatTime(new Date(now))}`}
             </button>
@@ -322,9 +408,14 @@ export function EmployeesPanel({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {employees.map((emp) => {
                 const status = emp.today_status;
-                const open = emp.today_check_in && !emp.today_check_out;
+                const open = Boolean(emp.open_session ?? (emp.today_check_in && !emp.today_check_out));
+                const terminated = emp.status === 'terminated';
+                const own = hourly.find((h) => h.employee_id === emp.id) ?? null;
                 return (
-                  <div key={emp.id} className="card flex flex-col gap-2 p-4">
+                  <div
+                    key={emp.id}
+                    className={`card flex flex-col gap-2 p-4 ${terminated ? 'opacity-70 ring-1 ring-red-200 dark:ring-red-900/50' : ''}`}
+                  >
                     <div className="flex items-start gap-3">
                       <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-olive-100 text-sm font-extrabold text-olive-700 dark:bg-olive-900/50 dark:text-olive-200">
                         {emp.full_name.slice(0, 1)}
@@ -340,10 +431,14 @@ export function EmployeesPanel({
                       </div>
                       <span
                         className={`shrink-0 rounded-lg px-2 py-0.5 text-[10px] font-bold ${
-                          status ? STATUS_CLASS[status] : 'bg-olive-100 text-olive-500 dark:bg-olive-900/40 dark:text-olive-300'
+                          terminated
+                            ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'
+                            : status
+                              ? STATUS_CLASS[status]
+                              : 'bg-olive-100 text-olive-500 dark:bg-olive-900/40 dark:text-olive-300'
                         }`}
                       >
-                        {status ? STATUS_LABEL[status] : 'لم يُسجّل'}
+                        {terminated ? 'مفصول' : status ? STATUS_LABEL[status] : 'لم يُسجّل'}
                       </span>
                     </div>
 
@@ -376,8 +471,20 @@ export function EmployeesPanel({
 
                     <div className="flex items-center justify-between rounded-lg bg-olive-50 px-2 py-1.5 text-[11px] text-olive-600 dark:bg-olive-900/30 dark:text-olive-300">
                       <span>{SALARY_LABEL[emp.salary_type]} · {formatMoney(emp.salary_amount)}</span>
-                      <span>{emp.work_hours_per_day} ساعة/يوم</span>
+                      <span>
+                        {emp.hours_mode === 'monthly'
+                          ? `${Number(emp.monthly_hours ?? 208)} ساعة/شهر`
+                          : `${emp.work_hours_per_day} ساعة/يوم`}
+                      </span>
                     </div>
+
+                    {own && (
+                      <div className="rounded-lg bg-olive-50 px-2 py-1.5 text-[10px] text-olive-600 dark:bg-olive-900/30 dark:text-olive-300">
+                        ساعات الفترة: {Number(own.hours_worked).toFixed(1)} ·
+                        مستحق {formatMoney(own.due_amount)}
+                        {Number(emp.sessions_count ?? 0) > 0 ? ` · ${emp.sessions_count} جلسات اليوم` : ''}
+                      </div>
+                    )}
 
                     <div className="grid grid-cols-2 gap-1.5">
                       {isOwner || emp.profile_id === userId ? (
@@ -386,7 +493,7 @@ export function EmployeesPanel({
                             type="button"
                             className="rounded-lg bg-green-600 px-2 py-1.5 text-[11px] font-bold text-white disabled:opacity-40"
                             onClick={() => punch(emp, 'in')}
-                            disabled={pending || Boolean(emp.today_check_in)}
+                            disabled={pending || open || terminated}
                             title={`يسجّل الحضور بتوقيت ${formatTime(new Date(now))}`}
                           >
                             حضور {formatTime(new Date(now))}
@@ -395,7 +502,7 @@ export function EmployeesPanel({
                             type="button"
                             className="rounded-lg bg-amber-600 px-2 py-1.5 text-[11px] font-bold text-white disabled:opacity-40"
                             onClick={() => punch(emp, 'out')}
-                            disabled={pending || !open}
+                            disabled={pending || !open || terminated}
                             title={`يسجّل الانصراف بتوقيت ${formatTime(new Date(now))}`}
                           >
                             انصراف {formatTime(new Date(now))}
@@ -437,6 +544,30 @@ export function EmployeesPanel({
                           onClick={() => openEdit(emp)}
                         >
                           تعديل
+                        </button>
+                      )}
+                      {isOwner && !terminated && (
+                        <button
+                          type="button"
+                          className="rounded-lg bg-red-50 px-2 py-1 text-[11px] font-bold text-red-700 dark:bg-red-900/30 dark:text-red-300"
+                          onClick={() => {
+                            setTerminating(emp);
+                            setTermReason('');
+                            setTermDate(iso(new Date()));
+                          }}
+                          disabled={pending}
+                        >
+                          طرد / تسريح
+                        </button>
+                      )}
+                      {isOwner && terminated && (
+                        <button
+                          type="button"
+                          className="rounded-lg bg-green-50 px-2 py-1 text-[11px] font-bold text-green-700 dark:bg-green-900/30 dark:text-green-300"
+                          onClick={() => rehire(emp)}
+                          disabled={pending}
+                        >
+                          إرجاع للعمل
                         </button>
                       )}
                     </div>
@@ -529,6 +660,64 @@ export function EmployeesPanel({
                 </table>
               )}
             </div>
+
+            {isOwner && (
+              <div className="card overflow-x-auto p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-olive-800 dark:text-olive-50">مستحقات الساعات</h2>
+                    <p className="text-[11px] text-olive-500 dark:text-olive-400">
+                      ساعات فعلية من كل الجلسات × سعر الساعة = المستحق · الصرف يسجّل في شجرة الحسابات (5300)
+                    </p>
+                  </div>
+                  <span className="text-[11px] text-olive-400">الفترة: {range.from} → {range.to}</span>
+                </div>
+                {hourly.length === 0 ? (
+                  <p className="py-6 text-center text-sm text-olive-400">لا توجد بيانات</p>
+                ) : (
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-olive-200 text-xs text-olive-500 dark:border-olive-800">
+                        <th className="py-2 pr-2 text-right font-semibold">الموظف</th>
+                        <th className="py-2 text-center font-semibold">ساعات فعلية</th>
+                        <th className="py-2 text-center font-semibold">ساعات مصروفة</th>
+                        <th className="py-2 text-center font-semibold">متبقي</th>
+                        <th className="py-2 text-center font-semibold">سعر الساعة</th>
+                        <th className="py-2 text-center font-semibold">المستحق</th>
+                        <th className="py-2 text-center font-semibold">صرف</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {hourly.map((row) => (
+                        <tr key={row.employee_id} className="border-b border-olive-100 dark:border-olive-900/50">
+                          <td className="py-2 pr-2">
+                            <p className="font-bold text-olive-800 dark:text-olive-50">{row.full_name}</p>
+                            <p className="text-[11px] text-olive-400">{row.job_title}</p>
+                          </td>
+                          <td className="py-2 text-center tabular-nums">{Number(row.hours_worked).toFixed(2)}</td>
+                          <td className="py-2 text-center tabular-nums text-olive-500">{Number(row.paid_hours).toFixed(2)}</td>
+                          <td className="py-2 text-center tabular-nums font-bold">{Number(row.due_hours).toFixed(2)}</td>
+                          <td className="py-2 text-center">{formatMoney(row.hourly_rate)}</td>
+                          <td className="py-2 text-center font-extrabold text-olive-800 dark:text-olive-50">
+                            {formatMoney(row.due_amount)}
+                          </td>
+                          <td className="py-2 text-center">
+                            <button
+                              type="button"
+                              className="rounded-lg bg-olive-600 px-2 py-1 text-[11px] font-bold text-white disabled:opacity-40"
+                              onClick={() => payHours(row)}
+                              disabled={pending || Number(row.due_hours) <= 0}
+                            >
+                              صرف المستحق
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            )}
 
             {/* ===== سجل الحضور بالتوقيتات ===== */}
             <div className="card overflow-x-auto p-4">
@@ -640,10 +829,11 @@ export function EmployeesPanel({
                         <tr className="border-b border-olive-200 text-xs text-olive-500 dark:border-olive-800">
                           <th className="py-2 pr-2 text-right font-semibold">الموظف</th>
                           <th className="py-2 text-center font-semibold">النوع</th>
+                          <th className="py-2 text-center font-semibold">الساعات</th>
                           <th className="py-2 text-center font-semibold">الأساسي</th>
                           <th className="py-2 text-center font-semibold">اليومية</th>
                           <th className="py-2 text-center font-semibold">حضور/أيام</th>
-                          <th className="py-2 text-center font-semibold">ساعات</th>
+                          <th className="py-2 text-center font-semibold">المنفَّذ / المستهدف</th>
                           <th className="py-2 text-center font-semibold">المستحق</th>
                           <th className="py-2 text-center font-semibold">خصم الغياب</th>
                           <th className="py-2 text-center font-semibold">الصافي</th>
@@ -656,13 +846,29 @@ export function EmployeesPanel({
                               <p className="font-bold text-olive-800 dark:text-olive-50">{row.full_name}</p>
                               <p className="text-[11px] text-olive-400">{row.job_title}</p>
                             </td>
-                            <td className="py-2 text-center text-[11px] text-olive-500">{SALARY_LABEL[row.salary_type]}</td>
+                            <td className="py-2 text-center text-[11px] text-olive-500">
+                              {SALARY_LABEL[row.salary_type]}
+                              <br />
+                              <span className="text-[10px] text-olive-400">
+                                {row.hours_mode === 'monthly' ? 'نظام شهري' : 'نظام يومي'}
+                              </span>
+                            </td>
+                            <td className="py-2 text-center text-[11px] text-olive-500">
+                              {row.hours_mode === 'monthly'
+                                ? `${Number(row.monthly_hours ?? 0).toFixed(0)} س/شهر`
+                                : 'يومي'}
+                            </td>
                             <td className="py-2 text-center">{formatMoney(row.salary_amount)}</td>
                             <td className="py-2 text-center text-olive-500">{formatMoney(row.daily_rate)}</td>
                             <td className="py-2 text-center">
                               {row.days_present}/{row.days_in_range}
                             </td>
-                            <td className="py-2 text-center">{Number(row.hours_total).toFixed(1)}</td>
+                            <td className="py-2 text-center">
+                              <span className={`font-bold ${Number(row.hours_balance ?? 0) < 0 ? 'text-red-600' : 'text-green-700'}`}>
+                                {Number(row.hours_total).toFixed(1)}
+                              </span>
+                              <span className="text-olive-400"> / {Number(row.target_hours ?? 0).toFixed(0)}</span>
+                            </td>
                             <td className="py-2 text-center">{formatMoney(row.gross)}</td>
                             <td className="py-2 text-center text-red-600">
                               {Number(row.deduction) > 0 ? `-${formatMoney(row.deduction)}` : '—'}
@@ -675,7 +881,7 @@ export function EmployeesPanel({
                       </tbody>
                       <tfoot>
                         <tr className="border-t-2 border-olive-300 text-sm font-extrabold dark:border-olive-700">
-                          <td className="py-2 pr-2" colSpan={6}>
+                          <td className="py-2 pr-2" colSpan={7}>
                             الإجمالي
                           </td>
                           <td className="py-2 text-center">{formatMoney(payrollTotals.gross)}</td>
@@ -687,7 +893,8 @@ export function EmployeesPanel({
                   )}
                   <p className="mt-3 text-[11px] leading-relaxed text-olive-400">
                     الحساب: الشهري = (الراتب ÷ 30) × أيام الفترة − خصم أيام الغياب (الأجازة مدفوعة) ·
-                    اليومي = اليومية × أيام الحضور · بالساعة = سعر الساعة × مجموع الساعات.
+                    اليومي = اليومية × أيام الحضور · بالساعة = سعر الساعة × الساعات غير المصروفة بعد
+                    (الساعات المصروفة من «مستحقات الساعات» لا تُحتسب مرتين).
                   </p>
                 </div>
               )}
@@ -791,6 +998,29 @@ export function EmployeesPanel({
             />
           </div>
           <div>
+            <label className="label mb-1">نظام الساعات</label>
+            <select
+              className="input"
+              value={form.hours_mode}
+              onChange={(e) => setForm((f) => ({ ...f, hours_mode: e.target.value as HoursMode }))}
+            >
+              <option value="daily">يومي — ساعات لكل يوم عمل</option>
+              <option value="monthly">شهري — ساعات محددة بالشهر</option>
+            </select>
+          </div>
+          <div>
+            <label className="label mb-1">الساعات الشهرية المطلوبة</label>
+            <input
+              type="number"
+              min="1"
+              step="1"
+              className="input"
+              value={form.monthly_hours}
+              onChange={(e) => setForm((f) => ({ ...f, monthly_hours: e.target.value }))}
+              placeholder="208"
+            />
+          </div>
+          <div>
             <label className="label mb-1">ساعات العمل اليومية</label>
             <input
               type="number"
@@ -829,6 +1059,46 @@ export function EmployeesPanel({
               {pending ? 'جاري الحفظ…' : 'حفظ'}
             </button>
             <button type="button" className="btn-secondary" onClick={() => setFormOpen(false)} disabled={pending}>
+              إلغاء
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(terminating)}
+        onClose={() => setTerminating(null)}
+        title={terminating ? `طرد / تسريح ${terminating.full_name}` : 'تسريح موظف'}
+        size="sm"
+      >
+        <div className="flex flex-col gap-3">
+          <p className="rounded-lg bg-red-50 p-2 text-[11px] font-semibold text-red-700 dark:bg-red-900/30 dark:text-red-300">
+            سيتم إيقاف دخول الموظف للنظام، وتبقى كل السجلات المالية (رواتب · سلف · حضور) محفوظة في الأرشيف
+            دون أي تغيير في الحسابات القديمة.
+          </p>
+          <div>
+            <label className="label mb-1">سبب التسريح *</label>
+            <textarea
+              className="input min-h-[70px]"
+              value={termReason}
+              onChange={(e) => setTermReason(e.target.value)}
+              placeholder="مثال: استغناء عن الخدمة / استقالة"
+            />
+          </div>
+          <div>
+            <label className="label mb-1">تاريخ الإنهاء</label>
+            <input type="date" className="input" value={termDate} onChange={(e) => setTermDate(e.target.value)} />
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="flex-1 rounded-xl bg-red-600 px-3 py-2 text-sm font-bold text-white disabled:opacity-50"
+              onClick={confirmTerminate}
+              disabled={pending || termReason.trim().length < 3}
+            >
+              {pending ? 'جاري التسريح…' : 'تأكيد التسريح'}
+            </button>
+            <button type="button" className="btn-secondary" onClick={() => setTerminating(null)} disabled={pending}>
               إلغاء
             </button>
           </div>

@@ -117,7 +117,8 @@ export interface Supplier {
 export interface PurchaseUnit {
   id: string;
   name: string;
-  factor: number;
+  /** مضاعف الوحدة مقابل الوحدة الأساسية للمنتج (جوال = 25 كجم) — العمود في القاعدة اسمه ratio */
+  ratio: number;
 }
 
 export interface Purchase {
@@ -463,6 +464,95 @@ export interface Employee {
   today_status: AttendanceStatus | null;
   today_check_in: string | null;
   today_check_out: string | null;
+  /** حالة الموظف: نشط / مفصول (0015) */
+  status?: EmployeeStatus;
+  terminated_at?: string | null;
+  termination_reason?: string | null;
+  /** نظام الساعات: يومي أو شهري (0015) */
+  hours_mode?: HoursMode;
+  monthly_hours?: number;
+  /** ساعات اليوم المجمّعة من الجلسات */
+  today_hours?: number;
+  sessions_count?: number;
+  open_session?: boolean;
+}
+
+export type EmployeeStatus = 'active' | 'terminated';
+export type HoursMode = 'daily' | 'monthly';
+
+/** جلسة حضور (دخول/خروج) — عدة جلسات في اليوم (0015) */
+export interface AttendanceSessionRow {
+  id: string;
+  employee_id: string;
+  full_name: string;
+  work_date: string;
+  check_in: string;
+  check_out: string | null;
+  hours: number | null;
+  note: string | null;
+  created_at: string;
+}
+
+/** مستحقات الساعات لموظف في فترة (0015) */
+export interface EmployeeHoursRow {
+  employee_id: string;
+  full_name: string;
+  hours_mode: HoursMode;
+  days_in_range: number;
+  target_hours: number;
+  hours_worked: number;
+  hours_balance: number;
+  hourly_rate: number;
+  due_hours: number;
+  due_amount: number;
+  paid_hours: number;
+  paid_amount: number;
+}
+
+/** صف مستحقات الساعات لكل الموظفين (0015) */
+export interface HourlyDueRow {
+  employee_id: string;
+  full_name: string;
+  job_title: string;
+  salary_type: SalaryType;
+  hours_mode: HoursMode;
+  hours_worked: number;
+  paid_hours: number;
+  due_hours: number;
+  hourly_rate: number;
+  due_amount: number;
+  paid_amount: number;
+}
+
+/** تصنيف مصروف مرتبط بشجرة الحسابات (0015) */
+export interface ExpenseCategoryRow {
+  id: string;
+  name: string;
+  account_code: string;
+  kind: string | null;
+  sort_order: number;
+  active: boolean;
+}
+
+/** منتج مجمّع ومكوناته (0015) */
+export interface CompositeRow {
+  parent_id: string;
+  parent_name: string;
+  parent_unit: string;
+  price_sell: number;
+  components: CompositeComponent[];
+  available: number;
+  components_value: number;
+}
+
+export interface CompositeComponent {
+  component_id: string;
+  name: string;
+  unit: string;
+  quantity: number;
+  stock: number;
+  available: number;
+  avg_cost: number;
 }
 
 /** حضور المستخدم الحالي اليوم (0012) */
@@ -475,6 +565,9 @@ export interface MyAttendance {
   check_in: string | null;
   check_out: string | null;
   hours: number | null;
+  sessions_count?: number;
+  open_session?: boolean;
+  today_hours?: number;
 }
 
 /** صف في سجل الحضور بالتوقيتات (0012) */
@@ -520,6 +613,10 @@ export interface PayrollRow {
   gross: number;
   deduction: number;
   net: number;
+  hours_mode?: HoursMode;
+  monthly_hours?: number;
+  target_hours?: number;
+  hours_balance?: number;
 }
 
 /* ===== شجرة الحسابات ودفتر اليومية (0013) ===== */

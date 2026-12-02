@@ -9,6 +9,8 @@ import {
 } from '@/lib/actions';
 import { ActionError } from '@/lib/errors';
 import { Modal, Notice, ProductImage, SubmitButton } from '@/components/ui';
+import { CompositePanel } from '@/components/CompositePanel';
+import { useAuth } from '@/components/AuthProvider';
 import { formatDate, formatDateTime, formatMoney, formatWeight, roundMoney, roundWeight } from '@/lib/format';
 import type { Batch, InventoryStatusRow, StockMovement } from '@/lib/types';
 
@@ -31,6 +33,9 @@ const STATUS_DOT: Record<string, string> = {
 };
 
 export default function InventoryPage() {
+  const { profile } = useAuth();
+  /** الجرد وإدارة التركيبات للمالك فقط (0015) */
+  const isOwner = profile?.role === 'owner';
   const [statuses, setStatuses] = useState<InventoryStatusRow[]>([]);
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
@@ -219,16 +224,18 @@ export default function InventoryPage() {
               >
                 تسجيل هالك
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setCountModal(s);
-                  setCountQty(String(s.stock));
-                }}
-                className="btn-secondary w-full !py-1.5 text-xs"
-              >
-                جرد
-              </button>
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCountModal(s);
+                    setCountQty(String(s.stock));
+                  }}
+                  className="btn-secondary w-full !py-1.5 text-xs"
+                >
+                  جرد
+                </button>
+              )}
             </div>
           </div>
         ))}
@@ -237,6 +244,10 @@ export default function InventoryPage() {
       {filtered.length === 0 && (
         <p className="py-8 text-center text-sm text-olive-400">لا توجد أصناف بهذا التصفية</p>
       )}
+
+      <div className="card p-5">
+        <CompositePanel isOwner={isOwner} />
+      </div>
 
       {/* حركات المخزون الأخيرة */}
       <div className="card p-5">

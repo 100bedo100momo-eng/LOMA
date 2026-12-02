@@ -105,6 +105,9 @@ export default function CashierPage() {
   const [shiftPeriodChoice, setShiftPeriodChoice] = useState<ShiftPeriod>(() => shiftPeriod(new Date()).key);
   const [shiftBusy, setShiftBusy] = useState(false);
   const [showExpenseModal, setShowExpenseModal] = useState(false);
+  /** تصنيف المصروف — يحدد حساب القيد في شجرة الحسابات (0015) */
+  const [expenseCategories, setExpenseCategories] = useState<string[]>(['مصاريف تشغيلية أخرى']);
+  const [expenseCategory, setExpenseCategory] = useState('مصاريف تشغيلية أخرى');
   const [expenseAmount, setExpenseAmount] = useState('');
   const [expenseNote, setExpenseNote] = useState('');
 
@@ -171,6 +174,19 @@ export default function CashierPage() {
       if (data?.full_name) setSellerName(data.full_name as string);
     })();
   }, [loadProducts, loadShift]);
+
+  /** تصنيفات المصروفات من قاعدة البيانات — لاختيار الحساب الصحيح للقيد (0015) */
+  useEffect(() => {
+    supabase.rpc('rpc_expense_categories').then(({ data }) => {
+      const names = ((data ?? []) as { name: string; active: boolean }[])
+        .filter((c) => c.active)
+        .map((c) => c.name);
+      if (names.length) {
+        setExpenseCategories(names);
+        setExpenseCategory((prev) => (names.includes(prev) ? prev : names[names.length - 1]));
+      }
+    });
+  }, []);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -524,7 +540,7 @@ export default function CashierPage() {
     try {
       await createExpenseAction({
         amount: parseFloat(expenseAmount),
-        category: 'من درج الكاشير',
+        category: expenseCategory,
         note: expenseNote,
         seller_id: await currentUserId(),
         shift_id: shift?.id ?? null,
@@ -1415,6 +1431,16 @@ export default function CashierPage() {
 
       <Modal open={showExpenseModal} onClose={() => setShowExpenseModal(false)} title="تسجيل مصروف" size="sm">
         <div className="flex flex-col gap-3">
+          <div>
+            <label className="label">تصنيف المصروف</label>
+            <select className="input" value={expenseCategory} onChange={(e) => setExpenseCategory(e.target.value)}>
+              {expenseCategories.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
           <div>
             <label className="label">المبلغ</label>
             <input

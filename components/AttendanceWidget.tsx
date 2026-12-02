@@ -40,8 +40,11 @@ export function AttendanceWidget() {
 
   if (!row) return null;
 
-  const open = Boolean(row.check_in && !row.check_out);
-  const cold = !row.check_in;
+  // يدعم عدة جلسات في اليوم: الحالة تُقرأ من الجلسة المفتوحة نفسها (0015)
+  const open = Boolean(row.open_session ?? (row.check_in && !row.check_out));
+  const cold = !row.check_in && !open;
+  const hours = Number(row.today_hours ?? row.hours ?? 0);
+  const sessions = Number(row.sessions_count ?? (row.check_in ? 1 : 0));
 
   const punch = (action: 'in' | 'out') => {
     setError('');
@@ -81,13 +84,15 @@ export function AttendanceWidget() {
           </button>
         ) : (
           <span className="rounded-xl bg-green-100 px-2.5 py-1.5 text-xs font-bold text-green-700 dark:bg-green-900/40 dark:text-green-300">
-            تم حضورك اليوم
+            تم حضورك اليوم{hours > 0 ? ` · ${hours.toFixed(1)} س` : ''}
           </span>
         )}
       </div>
       <span className="text-[10px] font-semibold tabular-nums text-olive-500 dark:text-olive-400">
         {row.check_in ? `دخول ${formatTime(row.check_in)}` : 'لم تسجّل دخول اليوم'}
         {row.check_out ? ` · خروج ${formatTime(row.check_out)}` : ''}
+        {sessions > 1 ? ` · ${sessions} جلسات` : ''}
+        {hours > 0 ? ` · ${hours.toFixed(1)} س` : ''}
       </span>
       {error && <span className="text-[10px] font-semibold text-red-600 dark:text-red-400">{error}</span>}
     </div>

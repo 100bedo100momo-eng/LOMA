@@ -28,7 +28,7 @@ export default function ProductsPage() {
         .select('id, name, description, unit, price_sell, price_cost, stock, min_order, image_url, image_alt, archived, archived_at')
         .is('deleted_at', null)
         .order('name', { ascending: true }),
-      supabase.from('purchase_units').select('id, name, factor'),
+      supabase.from('purchase_units').select('id, name, ratio'),
     ]);
     if (p.error) setError(p.error.message);
     setProducts((p.data ?? []) as unknown as Product[]);
@@ -98,7 +98,7 @@ export default function ProductsPage() {
               key={u.id}
               className="rounded-xl bg-olive-100 px-3 py-1.5 text-sm font-semibold text-olive-700 dark:bg-olive-900/40 dark:text-olive-200"
             >
-              {u.name} = {u.factor} كجم
+              {u.name} = ×{u.ratio}
             </span>
           ))}
         </div>

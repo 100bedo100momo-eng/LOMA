@@ -39,6 +39,15 @@ export default async function ReportsPage() {
   const monthExpenses = expenses.reduce((a, e) => a + (e.amount as number), 0);
   const netProfit = monthSalesTotal - monthReturnsTotal - monthExpenses;
 
+  /** تجميع المصروفات حسب التصنيف — للفلترة ومتابعة صافي الربح (0015) */
+  const expensesByCategory = Object.entries(
+    expenses.reduce<Record<string, number>>((acc, e) => {
+      const key = (e.category as string) || 'بدون تصنيف';
+      acc[key] = (acc[key] ?? 0) + Number(e.amount as number);
+      return acc;
+    }, {})
+  ).sort((a, b) => b[1] - a[1]);
+
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -110,16 +119,23 @@ export default async function ReportsPage() {
           {expenses.length === 0 ? (
             <p className="text-sm text-olive-400">لا توجد مصروفات</p>
           ) : (
-            <ul className="flex flex-col gap-2">
-              {expenses.slice(0, 8).map((e, i) => (
-                <li key={i} className="flex items-center justify-between rounded-xl bg-olive-50 px-3 py-2 dark:bg-olive-900/30">
-                  <span className="text-sm font-semibold text-olive-700 dark:text-olive-200">
-                    {e.category} — {e.note || ''}
-                  </span>
-                  <span className="text-sm font-bold text-red-600">{formatMoney(e.amount)}</span>
-                </li>
-              ))}
-            </ul>
+            <>
+              <ul className="flex flex-col gap-2">
+                {expensesByCategory.map(([name, sum]) => (
+                  <li key={name} className="flex items-center justify-between rounded-xl bg-olive-50 px-3 py-2 dark:bg-olive-900/30">
+                    <span className="text-sm font-semibold text-olive-700 dark:text-olive-200">{name}</span>
+                    <span className="text-sm font-bold text-red-600">{formatMoney(sum)}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-3 flex items-center justify-between border-t border-olive-200 pt-2 text-sm dark:border-olive-800">
+                <span className="font-bold text-olive-700 dark:text-olive-200">الإجمالي</span>
+                <span className="font-extrabold text-red-600">{formatMoney(monthExpenses)}</span>
+              </div>
+              <Link href="/expenses" className="mt-2 block text-center text-[11px] font-bold text-olive-500 hover:underline">
+                فلترة المصروفات بالتصنيف →
+              </Link>
+            </>
           )}
         </div>
       </div>
