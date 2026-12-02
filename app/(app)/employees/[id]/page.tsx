@@ -4,7 +4,7 @@ import { requirePermission } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
 import { EmployeeMediaUploader } from '@/components/EmployeeMediaUploader';
 import { formatDate, formatDateTime, formatHours, formatMoney, formatTime } from '@/lib/format';
-import type { AttendanceSummaryRow, Employee } from '@/lib/types';
+import type { AttendanceSummaryRow, Employee, EmployeeStatement } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,7 +50,7 @@ export default async function EmployeeProfilePage({ params }: { params: Promise<
   if (!employeeRow) notFound();
   const employee = employeeRow as Employee;
 
-  const [{ data: history }, { data: summary }, signedId, signedPhoto] = await Promise.all([
+  const [{ data: history }, { data: summary }, { data: statementData }, signedId, signedPhoto] = await Promise.all([
     supabaseServer
       .from('attendance')
       .select('id, work_date, check_in, check_out, status, note')
@@ -61,6 +61,7 @@ export default async function EmployeeProfilePage({ params }: { params: Promise<
       p_from: new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10),
       p_to: new Date().toISOString().slice(0, 10),
     }),
+    supabaseServer.rpc('rpc_employee_statement', { p_employee_id: id }),
     employee.id_card_url
       ? supabaseServer.storage.from('hr').createSignedUrl(employee.id_card_url, 60 * 60)
       : Promise.resolve({ data: null }),
@@ -72,6 +73,14 @@ export default async function EmployeeProfilePage({ params }: { params: Promise<
   const rows = (summary ?? []) as AttendanceSummaryRow[];
   const mine = rows.find((row) => row.employee_id === id) ?? null;
   const attendance = (history ?? []) as AttendanceRow[];
+  const statement = ((statementData as EmployeeStatement[] | null)?.[0] ?? null) as EmployeeStatement | null;
+
+  const PAY_STATUS: Record<string, { label: string; cls: string }> = {
+    none: { label: 'لا يوجد مرتب مستحق', cls: 'bg-olive-100 text-olive-600 dark:bg-olive-900/40 dark:text-olive-300' },
+    paid: { label: 'مدفوع', cls: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300' },
+    unpaid: { label: 'غير مدفوع', cls: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' },
+    partial: { label: 'مدفوع جزئياً', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' },
+  };
 
   return (
     <div className="flex flex-col gap-5">
@@ -165,6 +174,42 @@ export default async function EmployeeProfilePage({ params }: { params: Promise<
         </div>
 
         <div className="flex flex-col gap-3">
+          {/* ===== كشف الحساب ===== */}
+          <div className="card p-4">
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-olive-800 dark:text-olive-50">كشف الحساب</h2>
+              {statement && (
+                <span className={`rounded-lg px-2 py-0.5 text-[10px] font-bold ${(PAY_STATUS[statement.payroll_status] ?? PAY_STATUS.none).cls}`}>
+                  {(PAY_STATUS[statement.payroll_status] ?? PAY_STATUS.none).label}
+                </span>
+              )}
+            </div>
+            {statement ? (
+              <ul className="flex flex-col gap-1.5 text-sm">
+                <Row label="إجمالي المستحقات (مرتبات)" value={formatMoney(statement.payroll_accrued)} />
+                <Row label="المستلم فعلاً" value={formatMoney(statement.payroll_paid)} />
+                <Row label="المتبقي له" value={formatMoney(statement.payroll_remaining)} />
+                <Row label="مكافآت" value={formatMoney(statement.bonuses_total)} />
+                <Row label="خصومات" value={formatMoney(statement.deductions_total)} />
+                <li className="my-1 border-t border-olive-200 dark:border-olive-800" />
+                <Row label="إجمالي السلف" value={formatMoney(statement.advances_total)} />
+                <Row label="منها مسدَّد" value={formatMoney(statement.advances_settled)} />
+                <Row label="سلف متبقية عليه" value={formatMoney(statement.advances_open)} />
+                {statement.last_paid_at && (
+                  <Row label="آخر صرف" value={formatDate(statement.last_paid_at)} />
+                )}
+              </ul>
+            ) : (
+              <p className="py-4 text-center text-xs text-olive-400">لا توجد حركات حساب بعد</p>
+            )}
+            <Link
+              href="/accounts"
+              className="mt-3 block rounded-xl bg-olive-100 px-3 py-2 text-center text-xs font-bold text-olive-700 dark:bg-olive-900/40 dark:text-olive-200"
+            >
+              فتح شجرة الحسابات وحسابات الموظفين →
+            </Link>
+          </div>
+
           <div className="card p-4">
             <h2 className="mb-2 text-sm font-bold text-olive-800 dark:text-olive-50">ملخص الشهر الحالي</h2>
             {mine ? (

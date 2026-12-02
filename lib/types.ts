@@ -415,7 +415,7 @@ export interface DailyReportSnapshot {
 }
 
 /* ===== المرتجعات (0009) ===== */
-export type ReturnDisposition = 'stock' | 'waste';
+export type ReturnDisposition = 'stock' | 'waste' | 'reuse';
 
 export interface ReturnLine {
   name: string;
@@ -521,3 +521,127 @@ export interface PayrollRow {
   deduction: number;
   net: number;
 }
+
+/* ===== شجرة الحسابات ودفتر اليومية (0013) ===== */
+export type AccountKind = 'asset' | 'liability' | 'equity' | 'revenue' | 'expense' | 'contra';
+
+export interface AccountRow {
+  code: string;
+  name: string;
+  kind: AccountKind;
+  nature: 'debit' | 'credit';
+  parent_code: string | null;
+  sort_order: number;
+  debit: number;
+  credit: number;
+  balance: number;
+}
+
+export interface AccountsSummary {
+  from_date: string;
+  to_date: string;
+  sales_revenue: number;
+  sales_returns: number;
+  net_revenue: number;
+  cogs: number;
+  waste: number;
+  salaries: number;
+  bonuses: number;
+  other_income: number;
+  operating_expenses: number;
+  gross_profit: number;
+  total_expenses: number;
+  net_profit: number;
+  cash_balance: number;
+  receivables: number;
+  payables: number;
+  inventory_value: number;
+  employee_advances: number;
+  salaries_due: number;
+  entries_count: number;
+}
+
+export type AdjustmentKind = 'advance' | 'deduction' | 'bonus';
+
+export interface EmployeeAdjustment {
+  id: string;
+  employee_id: string;
+  kind: AdjustmentKind;
+  amount: number;
+  reason: string | null;
+  effective_date: string;
+  settled_amount: number;
+  remaining: number;
+  status: 'open' | 'settled' | 'cancelled';
+  created_at: string;
+}
+
+export interface EmployeeStatement {
+  employee_id: string;
+  full_name: string;
+  job_title: string;
+  salary_type: SalaryType;
+  salary_amount: number;
+  bonuses_total: number;
+  deductions_total: number;
+  advances_total: number;
+  advances_settled: number;
+  advances_open: number;
+  payroll_accrued: number;
+  payroll_paid: number;
+  payroll_remaining: number;
+  payroll_status: 'none' | 'paid' | 'unpaid' | 'partial';
+  net_due: number;
+  last_paid_at: string | null;
+  open_adjustments: number;
+}
+
+export interface PayrollPaymentRow {
+  id: string;
+  employee_id: string;
+  full_name: string;
+  period_from: string;
+  period_to: string;
+  gross: number;
+  absence_deduction: number;
+  bonuses: number;
+  deductions: number;
+  advances: number;
+  net: number;
+  paid_amount: number;
+  remaining: number;
+  status: 'unpaid' | 'paid';
+  paid_at: string | null;
+  note: string | null;
+}
+
+/* ===== المرتجعات من الفواتير (0013) ===== */
+export interface InvoiceSearchRow {
+  id: string;
+  invoice_no: number;
+  customer_name: string | null;
+  total: number;
+  status: string;
+  created_at: string;
+  items_count: number;
+  returned_total: number;
+  fully_returned: boolean;
+}
+
+export interface SaleItemForReturn {
+  sale_item_id: string;
+  product_id: string;
+  product_name: string;
+  unit: string;
+  unit_price: number;
+  quantity: number;
+  returned_qty: number;
+  remaining: number;
+}
+
+export const SALE_STATUS_LABEL: Record<string, string> = {
+  completed: 'نُفذت',
+  partially_returned: 'مرتجع جزئي',
+  returned: 'مرتجع',
+  voided: 'ملغاة',
+};

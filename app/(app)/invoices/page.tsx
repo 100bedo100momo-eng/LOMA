@@ -2,6 +2,7 @@ import { requirePermission } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
 import Link from 'next/link';
 import { formatDateTime, formatMoney } from '@/lib/format';
+import { SALE_STATUS_LABEL } from '@/lib/types';
 import type { Collection } from '@/lib/types';
 import { DeleteInvoiceButton } from '@/components/InvoiceToolbar';
 
@@ -27,7 +28,7 @@ export default async function InvoicesPage({
   let query = supabaseServer
     .from('sales')
     .select(
-      'id, invoice_no, type, total, subtotal, discount, paid_amount, payment_method, customer_name, seller_id, created_at, deleted_at'
+      'id, invoice_no, type, total, subtotal, discount, paid_amount, payment_method, customer_name, seller_id, created_at, deleted_at, status'
     )
     .is('deleted_at', null);
 
@@ -145,6 +146,7 @@ export default async function InvoicesPage({
                   <th className="py-2 pr-3 text-right font-semibold">البائع</th>
                   <th className="py-2 pr-3 text-right font-semibold">التاريخ</th>
                   <th className="py-2 pr-3 text-right font-semibold">الإجمالي</th>
+                  <th className="py-2 text-center font-semibold">الحالة</th>
                   <th className="py-2 text-center font-semibold">إجراءات</th>
                 </tr>
               </thead>
@@ -169,6 +171,19 @@ export default async function InvoicesPage({
                     <td className={`py-2 pl-3 text-right font-bold ${s.type === 'sale' ? 'text-green-600' : 'text-red-600'}`}>
                       {s.type === 'sale' ? '+' : '-'}
                       {formatMoney(s.total)}
+                    </td>
+                    <td className="py-2 text-center">
+                      <span className={`badge ${
+                        s.status === 'returned'
+                          ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
+                          : s.status === 'partially_returned'
+                            ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/40 dark:text-yellow-300'
+                            : s.status === 'voided'
+                              ? 'bg-olive-200 text-olive-600 dark:bg-olive-800 dark:text-olive-300'
+                              : 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300'
+                      }`}>
+                        {SALE_STATUS_LABEL[s.status] ?? s.status}
+                      </span>
                     </td>
                     <td className="py-2">
                       <div className="flex items-center justify-center gap-1">

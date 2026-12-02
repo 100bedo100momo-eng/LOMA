@@ -4,10 +4,11 @@ import { useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Modal, ProductImage } from '@/components/ui';
+import { supabase } from '@/lib/supabase/client';
 import { registerReturnAction } from '@/lib/actions';
 import { ActionError } from '@/lib/errors';
-import { formatDateTime, formatMoney, formatWeight } from '@/lib/format';
-import type { PosProduct, ReturnRow } from '@/lib/types';
+import { formatDate, formatDateTime, formatMoney, formatWeight } from '@/lib/format';
+import { SALE_STATUS_LABEL, type InvoiceSearchRow, type PosProduct, type ReturnRow, type SaleItemForReturn } from '@/lib/types';
 
 interface Line {
   product: PosProduct;
@@ -39,7 +40,14 @@ export function ReturnsPanel({
   const [success, setSuccess] = useState('');
 
   // نموذج المرتجع
-  const [disposition, setDisposition] = useState<'stock' | 'waste'>('stock');
+  const [mode, setMode] = useState<'manual' | 'invoice'>('manual');
+  const [invoiceQuery, setInvoiceQuery] = useState('');
+  const [invoiceResults, setInvoiceResults] = useState<InvoiceSearchRow[]>([]);
+  const [invoiceLoading, setInvoiceLoading] = useState(false);
+  const [invoice, setInvoice] = useState<InvoiceSearchRow | null>(null);
+  const [invoiceItems, setInvoiceItems] = useState<SaleItemForReturn[]>([]);
+  const [pickQty, setPickQty] = useState<Record<string, string>>({});
+  const [disposition, setDisposition] = useState<'stock' | 'waste' | 'reuse'>('stock');
   const [reason, setReason] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [refundMethod, setRefundMethod] = useState<string>('cash');
@@ -61,9 +69,16 @@ export function ReturnsPanel({
 
   const stockReturns = initialReturns.filter((r) => r.disposition === 'stock');
   const wasteReturns = initialReturns.filter((r) => r.disposition === 'waste');
+  const reuseReturns = initialReturns.filter((r) => r.disposition === 'reuse');
   const sum = (rows: ReturnRow[]) => rows.reduce((s, r) => s + Number(r.return_total || 0), 0);
 
   function resetForm() {
+    setMode('manual');
+    setInvoiceQuery('');
+    setInvoiceResults([]);
+    setInvoice(null);
+    setInvoiceItems([]);
+    setPickQty({});
     setDisposition('stock');
     setReason('');
     setCustomerName('');
@@ -102,6 +117,92 @@ export function ReturnsPanel({
     setError('');
   }
 
+  async function searchInvoices() {
+    setInvoiceLoading(true);
+    setError('');
+    const { data, error: rpcError } = await supabase.rpc('rpc_invoice_search', {
+      p_query: invoiceQuery.trim(),
+    });
+    setInvoiceLoading(false);
+    if (rpcError) {
+      setError(rpcError.message);
+      return;
+    }
+    setInvoiceResults((data ?? []) as InvoiceSearchRow[]);
+  }
+
+  async function chooseInvoice(row: InvoiceSearchRow) {
+    setInvoice(row);
+    setCustomerName(row.customer_name ?? '');
+    setLines([]);
+    setPickQty({});
+    setInvoiceLoading(true);
+    const { data, error: rpcError } = await supabase.rpc('rpc_sale_items_for_return', { p_sale_id: row.id });
+    setInvoiceLoading(false);
+    if (rpcError) {
+      setError(rpcError.message);
+      return;
+    }
+    setInvoiceItems((data ?? []) as SaleItemForReturn[]);
+  }
+
+  /** يعيد كل المتبقي من بنود الفاتورة كنقاط في المرتجع */
+  function returnEverything() {
+    const rows: Line[] = invoiceItems
+      .filter((it) => Number(it.remaining) > 0)
+      .map((it) => ({
+        product: {
+          id: it.product_id,
+          name: it.product_name,
+          unit: it.unit,
+          price_sell: Number(it.unit_price),
+          stock: 0,
+          image_url: null,
+        } as unknown as PosProduct,
+        quantity: Number(it.remaining),
+        unit_price: Number(it.unit_price),
+      }));
+    setLines(rows);
+  }
+
+  function addInvoiceLine(it: SaleItemForReturn) {
+    const raw = pickQty[it.sale_item_id];
+    const q = Number(raw);
+    if (!Number.isFinite(q) || q <= 0) {
+      setError('اكتب كمية أكبر من صفر');
+      return;
+    }
+    if (q > Number(it.remaining)) {
+      setError(`المتبقي من «${it.product_name}» ${it.remaining} فقط`);
+      return;
+    }
+    setLines((prev) => {
+      const existing = prev.findIndex((l) => l.product.id === it.product_id && l.unit_price === Number(it.unit_price));
+      if (existing >= 0) {
+        const next = [...prev];
+        next[existing] = { ...next[existing], quantity: next[existing].quantity + q };
+        return next;
+      }
+      return [
+        ...prev,
+        {
+          product: {
+            id: it.product_id,
+            name: it.product_name,
+            unit: it.unit,
+            price_sell: Number(it.unit_price),
+            stock: 0,
+            image_url: null,
+          } as unknown as PosProduct,
+          quantity: q,
+          unit_price: Number(it.unit_price),
+        },
+      ];
+    });
+    setPickQty((prev) => ({ ...prev, [it.sale_item_id]: '' }));
+    setError('');
+  }
+
   function submit() {
     setError('');
     setSuccess('');
@@ -116,6 +217,7 @@ export function ReturnsPanel({
     startTransition(async () => {
       try {
         const result = await registerReturnAction({
+          sale_id: mode === 'invoice' && invoice ? invoice.id : null,
           reason,
           disposition,
           refund_method: refundMethod,
@@ -128,9 +230,11 @@ export function ReturnsPanel({
         });
         const no = (result as { return_no?: number } | null)?.return_no;
         setSuccess(
-          disposition === 'stock'
-            ? `تم تسجيل المرتجع ${no ? `#${no}` : ''} وأُضيف للمخزون`
-            : `تم تسجيل المرتجع ${no ? `#${no}` : ''} كـ«هالك» (بدون زيادة المخزون)`
+          disposition === 'waste'
+            ? `تم تسجيل المرتجع ${no ? `#${no}` : ''} كـ«هالك» (سُجّل في حساب الهالك بدون زيادة المخزون)`
+            : disposition === 'reuse'
+              ? `تم تسجيل المرتجع ${no ? `#${no}` : ''} وأُعيد للمخزون كـ«إعادة تشغيل/استخدام»`
+              : `تم تسجيل المرتجع ${no ? `#${no}` : ''} وأُضيف للمخزون`
         );
         setOpen(false);
         resetForm();
@@ -160,7 +264,7 @@ export function ReturnsPanel({
       {error && <div className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700 dark:bg-red-900/30 dark:text-red-300">{error}</div>}
       {success && <div className="rounded-xl bg-green-50 p-3 text-sm font-semibold text-green-700 dark:bg-green-900/30 dark:text-green-300">{success}</div>}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <div className="card p-4">
           <p className="text-xs text-olive-500 dark:text-olive-400">عدد المرتجعات</p>
           <p className="mt-1 text-2xl font-extrabold text-olive-800 dark:text-olive-50">{initialReturns.length}</p>
@@ -174,6 +278,11 @@ export function ReturnsPanel({
           <p className="text-xs text-olive-500 dark:text-olive-400">هالك</p>
           <p className="mt-1 text-2xl font-extrabold text-red-600">{wasteReturns.length}</p>
           <p className="text-[11px] text-olive-400">{formatMoney(sum(wasteReturns))}</p>
+        </div>
+        <div className="card p-4">
+          <p className="text-xs text-olive-500 dark:text-olive-400">إعادة تشغيل / استخدام</p>
+          <p className="mt-1 text-2xl font-extrabold text-amber-700 dark:text-amber-400">{reuseReturns.length}</p>
+          <p className="text-[11px] text-olive-400">{formatMoney(sum(reuseReturns))}</p>
         </div>
         <div className="card p-4">
           <p className="text-xs text-olive-500 dark:text-olive-400">إجمالي قيمة المرتجعات</p>
@@ -203,10 +312,12 @@ export function ReturnsPanel({
                       className={
                         r.disposition === 'stock'
                           ? 'rounded-lg bg-green-100 px-2 py-0.5 text-[11px] font-bold text-green-700 dark:bg-green-900/40 dark:text-green-300'
-                          : 'rounded-lg bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700 dark:bg-red-900/40 dark:text-red-300'
+                          : r.disposition === 'reuse'
+                            ? 'rounded-lg bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
+                            : 'rounded-lg bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700 dark:bg-red-900/40 dark:text-red-300'
                       }
                     >
-                      {r.disposition === 'stock' ? 'رجع للمخزون' : 'هالك'}
+                      {r.disposition === 'stock' ? 'رجع للمخزون' : r.disposition === 'reuse' ? 'إعادة تشغيل' : 'هالك'}
                     </span>
                     {r.sale_invoice && (
                       <Link
@@ -248,6 +359,140 @@ export function ReturnsPanel({
 
       <Modal open={open} onClose={() => setOpen(false)} title="تسجيل مرتجع" size="lg">
         <div className="flex flex-col gap-4">
+          {/* مصدر المرتجع: يدوي أو من فاتورة */}
+          <div>
+            <p className="label mb-1">طريقة الإنشاء</p>
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => setMode('manual')}
+                className={`rounded-xl border px-3 py-2 text-sm font-bold transition ${
+                  mode === 'manual'
+                    ? 'border-olive-600 bg-olive-600 text-white'
+                    : 'border-olive-200 text-olive-600 dark:border-olive-800 dark:text-olive-300'
+                }`}
+              >
+                ✍️ مرتجع عادي
+                <span className="mt-0.5 block text-[10px] font-normal opacity-80">إدخال يدوي للأصناف</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('invoice')}
+                className={`rounded-xl border px-3 py-2 text-sm font-bold transition ${
+                  mode === 'invoice'
+                    ? 'border-olive-600 bg-olive-600 text-white'
+                    : 'border-olive-200 text-olive-600 dark:border-olive-800 dark:text-olive-300'
+                }`}
+              >
+                🧾 مرتجع من فاتورة
+                <span className="mt-0.5 block text-[10px] font-normal opacity-80">بحث برقم الفاتورة أو العميل</span>
+              </button>
+            </div>
+          </div>
+
+          {mode === 'invoice' && (
+            <div className="rounded-xl border border-olive-200 p-3 dark:border-olive-800">
+              <p className="label mb-2">ابحث عن الفاتورة</p>
+              <div className="flex gap-2">
+                <input
+                  className="input"
+                  value={invoiceQuery}
+                  onChange={(e) => setInvoiceQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      searchInvoices();
+                    }
+                  }}
+                  placeholder="رقم الفاتورة أو اسم العميل…"
+                />
+                <button type="button" className="btn-secondary !px-3 text-xs" onClick={searchInvoices} disabled={invoiceLoading}>
+                  بحث
+                </button>
+              </div>
+
+              {invoice && (
+                <div className="mt-2 rounded-lg bg-olive-50 p-2 text-xs dark:bg-olive-900/30">
+                  <p className="font-bold text-olive-800 dark:text-olive-100">
+                    فاتورة #{invoice.invoice_no} — {invoice.customer_name || 'عميل نقدي'}
+                  </p>
+                  <p className="text-[11px] text-olive-500">
+                    {formatDate(invoice.created_at)} · {formatMoney(invoice.total)} ·{' '}
+                    {SALE_STATUS_LABEL[invoice.status] ?? invoice.status} · مرتجع منها{' '}
+                    {formatMoney(invoice.returned_total)}
+                  </p>
+                </div>
+              )}
+
+              {invoiceResults.length > 0 && !invoice && (
+                <ul className="mt-2 flex max-h-40 flex-col gap-1 overflow-y-auto">
+                  {invoiceResults.map((row) => (
+                    <li key={row.id}>
+                      <button
+                        type="button"
+                        onClick={() => chooseInvoice(row)}
+                        className="flex w-full items-center justify-between gap-2 rounded-lg border border-olive-200 px-2 py-1.5 text-right text-[11px] hover:bg-olive-50 dark:border-olive-800 dark:hover:bg-olive-900/30"
+                      >
+                        <span className="font-bold text-olive-800 dark:text-olive-100">
+                          #{row.invoice_no} — {row.customer_name || 'عميل نقدي'}
+                        </span>
+                        <span className="flex items-center gap-2 text-olive-500">
+                          <span>{formatMoney(row.total)}</span>
+                          <span className="rounded bg-olive-100 px-1.5 py-0.5 dark:bg-olive-900/50">
+                            {SALE_STATUS_LABEL[row.status] ?? row.status}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {invoiceResults.length === 0 && invoiceQuery.trim() !== '' && !invoiceLoading && !invoice && (
+                <p className="mt-2 text-[11px] text-olive-400">لا نتائج — جرّب رقم فاتورة آخر أو اسم العميل</p>
+              )}
+
+              {invoice && invoiceItems.length > 0 && (
+                <div className="mt-3">
+                  <div className="mb-1 flex items-center justify-between">
+                    <p className="text-[11px] font-bold text-olive-600 dark:text-olive-300">بنود الفاتورة</p>
+                    <button type="button" className="text-[11px] font-bold text-olive-600 underline dark:text-olive-300" onClick={returnEverything}>
+                      استرجاع كل المتبقي
+                    </button>
+                  </div>
+                  <ul className="flex flex-col gap-1">
+                    {invoiceItems.map((it) => (
+                      <li key={it.sale_item_id} className="flex items-center gap-2 rounded-lg bg-olive-50 px-2 py-1 text-[11px] dark:bg-olive-900/30">
+                        <span className="min-w-0 flex-1 truncate font-semibold text-olive-800 dark:text-olive-100">{it.product_name}</span>
+                        <span className="text-olive-500">
+                          {it.quantity} · متبقي {it.remaining}
+                        </span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.001"
+                          max={it.remaining}
+                          className="input !w-16 !py-1 text-[11px]"
+                          placeholder="كمية"
+                          value={pickQty[it.sale_item_id] ?? ''}
+                          onChange={(e) => setPickQty((prev) => ({ ...prev, [it.sale_item_id]: e.target.value }))}
+                          disabled={Number(it.remaining) <= 0}
+                        />
+                        <button
+                          type="button"
+                          className="rounded bg-olive-600 px-2 py-0.5 text-[10px] font-bold text-white disabled:opacity-40"
+                          onClick={() => addInvoiceLine(it)}
+                          disabled={Number(it.remaining) <= 0}
+                        >
+                          إضافة
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* نوع المرتجع */}
           <div>
             <p className="label mb-1">المرتجع رايح فين؟</p>
@@ -274,7 +519,19 @@ export function ReturnsPanel({
                 }`}
               >
                 🗑️ هالك / تالف
-                <span className="mt-0.5 block text-[10px] font-normal">بدون زيادة المخزون</span>
+                <span className="mt-0.5 block text-[10px] font-normal">حساب الهالك، بدون مخزون</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDisposition('reuse')}
+                className={`rounded-xl border px-3 py-2 text-sm font-bold transition ${
+                  disposition === 'reuse'
+                    ? 'border-amber-500 bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
+                    : 'border-olive-200 text-olive-600 dark:border-olive-800 dark:text-olive-300'
+                }`}
+              >
+                ♻️ إعادة تشغيل
+                <span className="mt-0.5 block text-[10px] font-normal">تعود للمخزن للاستخدام</span>
               </button>
             </div>
           </div>
@@ -324,7 +581,11 @@ export function ReturnsPanel({
           <div className="rounded-xl border border-olive-200 p-3 dark:border-olive-800">
             <p className="label mb-2">الأصناف المرتجعة</p>
 
-            {picked ? (
+            {mode === 'invoice' ? (
+              <p className="rounded-lg bg-olive-50 px-2 py-1.5 text-[11px] text-olive-500 dark:bg-olive-900/30">
+                اختر بنود الفاتورة بالأعلى — الأصناف المضافة تظهر هنا
+              </p>
+            ) : picked ? (
               <div className="flex flex-wrap items-end gap-2">
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                   <ProductImage

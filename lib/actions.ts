@@ -20,6 +20,9 @@ import {
   employeeSchema,
   attendancePunchSchema,
   attendanceMarkSchema,
+  employeeAdjustmentSchema,
+  payrollSettleSchema,
+  payrollPaySchema,
   saveShiftReportSchema,
   deleteReportSchema,
   createUserSchema,
@@ -994,6 +997,12 @@ export async function saveSettingsAction(input: unknown) {
 /* ============================================================================
  * المرتجعات (0009) — للمخزون أو هالك
  * ==========================================================================*/
+/** دوال RPC التي تُرجع صفاً واحداً ترجع أحياناً مصفوفة من PostgREST */
+function firstRow<T = Record<string, unknown>>(data: unknown): T | null {
+  if (Array.isArray(data)) return (data[0] as T) ?? null;
+  return (data as T) ?? null;
+}
+
 export async function registerReturnAction(input: unknown) {
   const parsed = registerReturnSchema.parse(input);
   await checkPermission(['returns', 'cashier']);
@@ -1019,6 +1028,8 @@ export async function registerReturnAction(input: unknown) {
   revalidatePath('/cashier');
   revalidatePath('/inventory');
   revalidatePath('/products');
+  revalidatePath('/invoices');
+  revalidatePath('/accounts');
   return (data as { id: string; return_no: number; return_total: number }[] | null)?.[0] ?? null;
 }
 
@@ -1145,4 +1156,65 @@ export async function punchMyAttendanceAction(input: unknown) {
   });
   revalidatePath('/employees');
   return data;
+}
+
+/* ============================================================================
+ * الحسابات وحسابات الموظفين (0013)
+ * ==========================================================================*/
+export async function saveEmployeeAdjustmentAction(input: unknown) {
+  const parsed = employeeAdjustmentSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_employee_adjustment_save', {
+    p_employee_id: parsed.employee_id,
+    p_kind: parsed.kind,
+    p_amount: roundMoney(parsed.amount),
+    p_reason: parsed.reason ?? null,
+    p_effective_date: parsed.effective_date ?? null,
+  });
+  if (error) throw new ActionError(error.message || 'فشل تسجيل الحركة');
+
+  const row = firstRow<{ id?: string }>(data);
+  await audit(userId, name, `employee_${parsed.kind}`, 'employee_adjustments', row?.id ?? null, {
+    amount: parsed.amount,
+    reason: parsed.reason ?? null,
+  });
+  revalidatePath('/accounts');
+  revalidatePath('/employees');
+  return data;
+}
+
+export async function settlePayrollAction(input: unknown) {
+  const parsed = payrollSettleSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_payroll_settle', {
+    p_employee_id: parsed.employee_id,
+    p_from: parsed.from,
+    p_to: parsed.to,
+    p_pay_now: parsed.pay_now,
+    p_note: parsed.note ?? null,
+  });
+  if (error) throw new ActionError(error.message || 'فشل احتساب المرتب');
+
+  const row = firstRow<{ id?: string; net?: number }>(data);
+  await audit(userId, name, parsed.pay_now ? 'payroll_pay' : 'payroll_accrue', 'payroll_payments', row?.id ?? null, {
+    net: row?.net ?? null,
+  });
+  revalidatePath('/accounts');
+  revalidatePath('/employees');
+  return row;
+}
+
+export async function markPayrollPaidAction(input: unknown) {
+  const parsed = payrollPaySchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_payroll_mark_paid', { p_payment_id: parsed.payment_id });
+  if (error) throw new ActionError(error.message || 'فشل صرف المرتب');
+
+  await audit(userId, name, 'payroll_paid', 'payroll_payments', parsed.payment_id, {});
+  revalidatePath('/accounts');
+  revalidatePath('/employees');
+  return firstRow(data);
 }

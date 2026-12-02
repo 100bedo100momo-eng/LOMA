@@ -190,6 +190,18 @@ export const NAV_ITEMS: NavItem[] = [
       </svg>
     ),
   },
+  // المالك — شجرة الحسابات والأرباح وحسابات الموظفين
+  {
+    href: '/accounts',
+    label: 'الحسابات',
+    roles: ['owner'],
+    icon: (
+      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M4 19V5a2 2 0 0 1 2-2h9l5 5v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z" />
+        <path d="M8 8h5" /><path d="M8 12h8" /><path d="M8 16h8" />
+      </svg>
+    ),
+  },
   // المالك
   {
     href: '/customers',
