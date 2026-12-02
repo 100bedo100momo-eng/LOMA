@@ -55,6 +55,29 @@ export const NAV_ITEMS: NavItem[] = [
       </svg>
     ),
   },
+  // المالك + البائع + أمين المخزن — المرتجعات
+  {
+    href: '/returns',
+    label: 'المرتجعات',
+    roles: ['owner', 'seller', 'storekeeper'],
+    icon: (
+      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 10h11a4 4 0 0 1 0 8H9" /><path d="M7 6 3 10l4 4" />
+      </svg>
+    ),
+  },
+  // المالك (قابل للتفويض) — الموظفون والحضور
+  {
+    href: '/employees',
+    label: 'الموظفون',
+    roles: ['owner', 'seller', 'storekeeper'],
+    icon: (
+      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" />
+        <path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M19 3.1a4 4 0 0 1 0 7.7" />
+      </svg>
+    ),
+  },
   // المالك + البائع (توريدات اليوم)
   {
     href: '/deliveries',

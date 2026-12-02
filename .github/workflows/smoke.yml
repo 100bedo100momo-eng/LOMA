@@ -2,6 +2,11 @@ name: smoke
 on:
   push:
   workflow_dispatch:
+    inputs:
+      write:
+        description: 'تشغيل اختبار الكتابة (ينشئ بيانات اختبار مؤقتة)'
+        type: boolean
+        default: false
 permissions:
   contents: write
 jobs:
@@ -66,6 +71,15 @@ jobs:
             curl -sS -H "Cookie: $COOKIE" "$SITE/dashboard" | grep -o 'سُبْحَانَ اللهِ' | head -1
             echo "-- cashier structure (search + how-to hint) --"
             curl -sS -H "Cookie: $COOKIE" "$SITE/cashier" | grep -o 'دوس على الصنف عشان تكتب الكمية\|athkar-track' | sort -u | head -3
+            echo "-- returns page --"
+            curl -sS -o /tmp/ret.html -w 'status=%{http_code}\n' -H "Cookie: $COOKIE" "$SITE/returns"
+            grep -o 'تسجيل مرتجع\|سجل المرتجعات\|athkar-track' /tmp/ret.html | sort -u | head -4
+            echo "-- reports archive (owner) --"
+            curl -sS -o /tmp/arch.html -w 'archive status=%{http_code}\n' -H "Cookie: $COOKIE" "$SITE/reports/archive"
+            grep -o 'الجدول الاسترجاعي\|يوميات\|ورديات\|حركة الخزنة' /tmp/arch.html | sort -u | head -4
+            echo "-- employees page --"
+            curl -sS -o /tmp/emp.html -w 'status=%{http_code}\n' -H "Cookie: $COOKIE" "$SITE/employees"
+            grep -o 'الموظفون والحضور\|موظف جديد\|كشف رواتب' /tmp/emp.html | sort -u | head -4
             echo "-- owner product delete button --"
             curl -sS -H "Cookie: $COOKIE" "$SITE/products" | grep -o 'حذف المنتج\|🗑 حذف\|أرشفة' | sort -u | head -4
             echo "-- water cursor markup --"
@@ -84,6 +98,7 @@ jobs:
           done
       - name: rest rls checks
         env:
+          SMOKE_WRITE: ${{ github.event_name == 'workflow_dispatch' && inputs.write && '1' || '0' }}
           ANON: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd2ZW9sdmZkenhhc2ZzanF4dXViIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NDUwMDEsImV4cCI6MjExMTQyMTAwMX0.TsJ6zdjOIEwsiNQkhC8d7l2IV1B-alpxBAtdfjfXuSQ
           SUPA: https://gveolvfdzxasfsjqxuub.supabase.co
         run: |
@@ -129,6 +144,68 @@ jobs:
             console.log('HTTP', r.status, '| items:', rows.length,
               '| first3:', rows.slice(0, 3).map((x) => x.name).join(' / '),
               '| with_image:', rows.filter((x) => x.image_url).length);
+          }
+          console.log('== returns + hr (0011) ==');
+          {
+            const ownerTok = cache['owner@loma.local'] || (cache['owner@loma.local'] = await token('owner@loma.local'));
+            const hdr = { apikey: ANON, 'Content-Type': 'application/json', Authorization: `Bearer ${ownerTok}` };
+            const call = async (fn, body) => {
+              const r = await fetch(`${SUPA}/rest/v1/rpc/${fn}`, { method: 'POST', headers: hdr, body: JSON.stringify(body) });
+              const raw = await r.text();
+              let parsed = null;
+              try { parsed = JSON.parse(raw); } catch { parsed = null; }
+              const count = Array.isArray(parsed) ? parsed.length : null;
+              console.log(fn.padEnd(24), 'HTTP', r.status, '| rows:', count, count === null ? raw.slice(0, 160) : '');
+            };
+            await call('rpc_returns_list', { p_limit: 5 });
+            await call('rpc_employees_list', {});
+            await call('rpc_attendance_summary', { p_from: '2026-11-01', p_to: '2026-11-30' });
+            await call('rpc_payroll', { p_from: '2026-11-01', p_to: '2026-11-30' });
+          }
+          if (process.env.SMOKE_WRITE === '1') {
+          console.log('== write test: returns + attendance (ينشئ بيانات اختبار) ==');
+          {
+            const ownerTok = cache['owner@loma.local'] || (cache['owner@loma.local'] = await token('owner@loma.local'));
+            const hdr = { apikey: ANON, 'Content-Type': 'application/json', Authorization: `Bearer ${ownerTok}` };
+            const post = async (fn, body) => {
+              const r = await fetch(`${SUPA}/rest/v1/rpc/${fn}`, { method: 'POST', headers: hdr, body: JSON.stringify(body) });
+              const raw = await r.text();
+              return { status: r.status, raw };
+            };
+
+            const prods = await (await fetch(`${SUPA}/rest/v1/rpc/rpc_pos_products`, { method: 'POST', headers: hdr, body: '{}' })).json();
+            const pid = Array.isArray(prods) && prods[0] ? prods[0].id : null;
+
+            const emp = await post('rpc_employee_save', { p_employee: { full_name: 'موظف اختبار (smoke)', job_title: 'اختبار', salary_type: 'monthly', salary_amount: 3000, work_hours_per_day: 8, active: true } });
+            let empId = null;
+            try { const parsed = JSON.parse(emp.raw); empId = parsed?.id || null; } catch {}
+            console.log('employee_save HTTP', emp.status, '| id:', empId, emp.status !== 200 ? emp.raw.slice(0, 200) : '');
+
+            if (empId) {
+              const pin = await post('rpc_attendance_punch', { p_employee_id: empId, p_action: 'in' });
+              const pout = await post('rpc_attendance_punch', { p_employee_id: empId, p_action: 'out' });
+              console.log('punch in/out HTTP', pin.status, pout.status, pout.status !== 200 ? pout.raw.slice(0, 180) : '');
+
+              const pr = await post('rpc_payroll', { p_from: '2026-11-01', p_to: '2026-11-30' });
+              let prRows = null; try { prRows = JSON.parse(pr.raw); } catch {}
+              const mine = Array.isArray(prRows) ? prRows.find((x) => x.employee_id === empId) : null;
+              console.log('payroll HTTP', pr.status, '| rows:', Array.isArray(prRows) ? prRows.length : '?', '| net:', mine ? mine.net : '—', '| hours:', mine ? mine.hours_total : '—');
+            }
+
+            if (pid) {
+              const ret = await post('rpc_register_return', {
+                p_sale_id: null, p_customer_name: 'عميل اختبار', p_customer_phone: null,
+                p_reason: 'اختبار آلي — هالك', p_disposition: 'waste', p_refund_method: 'none',
+                p_note: 'smoke', p_items: [{ product_id: pid, quantity: 0.5 }],
+              });
+              console.log('register_return (waste) HTTP', ret.status, '|', ret.raw.slice(0, 160));
+              const lst = await post('rpc_returns_list', { p_limit: 3 });
+              let lstRows = null; try { lstRows = JSON.parse(lst.raw); } catch {}
+              console.log('returns list HTTP', lst.status, '| rows:', Array.isArray(lstRows) ? lstRows.length : '?');
+            }
+          }
+          } else {
+            console.log('== write test skipped (dispatch with write=true لتشغيله) ==');
           }
           console.log('== الحسابات المخفية (hidden) ==');
           for (const email of ['owner@loma.local', 'seller@loma.local']) {

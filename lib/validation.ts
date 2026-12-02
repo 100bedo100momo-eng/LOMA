@@ -295,3 +295,60 @@ export const settingsSchema = z.object({
   permissions: z.record(z.string(), z.record(z.string(), z.boolean())).optional().default({}),
   features: z.record(z.string(), z.boolean()).optional().default({}),
 });
+
+/* ===== المرتجعات (للمخزون / هالك) ===== */
+export const registerReturnSchema = z.object({
+  sale_id: z.string().uuid().nullable().optional(),
+  customer_name: z.string().trim().max(100).nullable().optional(),
+  customer_phone: z.string().trim().max(30).nullable().optional(),
+  reason: textSchema(300),
+  disposition: z.enum(['stock', 'waste']),
+  refund_method: z.enum(['cash', 'wallet', 'instapay', 'card', 'credit', 'none']).default('cash'),
+  note: z.string().trim().max(300).nullable().optional(),
+  items: z
+    .array(
+      z.object({
+        product_id: z.string().uuid('معرف الصنف غير صالح'),
+        quantity: quantitySchema,
+        unit_price: priceSchema.optional(),
+      })
+    )
+    .min(1, 'أضف صنفاً واحداً على الأقل'),
+});
+
+/* ===== الموظفون ===== */
+export const employeeSchema = z.object({
+  id: z.string().uuid().optional(),
+  profile_id: z.string().uuid().nullable().optional(),
+  full_name: textSchema(120),
+  job_title: z.string().trim().max(60).optional(),
+  phone: z.string().trim().max(30).optional(),
+  national_id: z.string().trim().max(30).optional(),
+  address: z.string().trim().max(200).optional(),
+  birth_date: z.string().trim().max(10).optional(),
+  hire_date: z.string().trim().max(10).optional(),
+  salary_type: z.enum(['monthly', 'daily', 'hourly']).default('monthly'),
+  salary_amount: moneySchema.default(0),
+  work_hours_per_day: z.coerce.number().min(1).max(24).default(8),
+  id_card_url: z.string().max(500).optional(),
+  photo_url: z.string().max(500).optional(),
+  active: z.boolean().default(true),
+  notes: z.string().trim().max(300).optional(),
+});
+
+export const attendancePunchSchema = z.object({
+  employee_id: z.string().uuid(),
+  action: z.enum(['in', 'out']),
+});
+
+export const attendanceMarkSchema = z.object({
+  employee_id: z.string().uuid(),
+  work_date: z.string().trim().min(10).max(10),
+  status: z.enum(['present', 'absent', 'leave', 'late']),
+  note: z.string().trim().max(200).optional(),
+});
+
+export const payrollRangeSchema = z.object({
+  from: z.string().trim().min(10).max(10),
+  to: z.string().trim().min(10).max(10),
+});

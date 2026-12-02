@@ -20,6 +20,8 @@ export type PermKey =
   | 'shifts'
   | 'reports'
   | 'customers'
+  | 'returns'
+  | 'employees'
   | 'password';
 
 export interface PermDef {
@@ -42,6 +44,8 @@ export const PERMISSION_DEFS: PermDef[] = [
   { key: 'purchases', label: 'المشتريات', hint: 'تسجيل فواتير التوريد', href: '/purchases', emoji: '🧮' },
   { key: 'suppliers', label: 'الموردون', hint: 'بيانات الموردين وكشوفهم', href: '/suppliers', emoji: '🤝' },
   { key: 'customers', label: 'العملاء', hint: 'بيانات العملاء والأرصدة الآجلة', href: '/customers', emoji: '👥' },
+  { key: 'returns', label: 'المرتجعات', hint: 'تسجيل مرتجع للمخزن أو هالك', href: '/returns', emoji: '↩️' },
+  { key: 'employees', label: 'الموظفون والحضور', hint: 'ملفات العاملين، الحضور والغياب، وكشف الرواتب', href: '/employees', emoji: '👷' },
   { key: 'expenses', label: 'المصروفات', hint: 'تسجيل مصروفات المحل', href: '/expenses', emoji: '💸' },
   { key: 'shifts', label: 'الورديات', hint: 'فتح وإغلاق الورديات', href: '/shifts', emoji: '⏱️' },
   { key: 'reports', label: 'التقارير', hint: 'تقارير المبيعات والأرباح', href: '/reports', emoji: '📊' },
@@ -66,6 +70,8 @@ export const DEFAULT_PERMISSIONS: Record<ConfigurableRole, Record<PermKey, boole
     shifts: true,
     reports: false,
     customers: false,
+    returns: true,
+    employees: false,
     password: true,
   },
   storekeeper: {
@@ -82,6 +88,8 @@ export const DEFAULT_PERMISSIONS: Record<ConfigurableRole, Record<PermKey, boole
     shifts: false,
     reports: false,
     customers: false,
+    returns: true,
+    employees: false,
     password: true,
   },
 };
