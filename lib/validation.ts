@@ -131,17 +131,43 @@ export const expenseSchema = z.object({
   shift_id: z.string().uuid().nullable().optional(),
 });
 
-/** ورديات */
+/** ورديات — اسم الوردية يُحسب من الفترة (صباحية/مسائية) على السيرفر */
 export const openShiftSchema = z.object({
   seller_id: z.string().uuid(),
   opening_cash: moneySchema.default(0),
+  /** الفترة المختارة في الكاشير — تُستخدم لتسمية الوردية، والافتراضي = الفترة الحالية */
+  period: z.enum(['morning', 'evening']).nullable().optional(),
 });
 
-export const closeShiftSchema = z.object({
+export const closeShiftSchema = z
+  .object({
+    shift_id: z.string().uuid(),
+    seller_id: z.string().uuid(),
+    /** النقدية المعدودة في الدرج — إجبارية لأن التسليم يوازي الخزنة */
+    closing_cash: moneySchema,
+    /** سبب العجز/الفائض — إجباري عند وجود فرق */
+    note: z.string().max(255).nullable().optional(),
+  })
+  .strict();
+
+/** تقارير اليومية والوردية (المالك) */
+export const saveDailyReportSchema = z.object({
+  day: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'تاريخ غير صالح')
+    .optional()
+    .nullable(),
+  note: z.string().max(500).nullable().optional(),
+});
+
+export const saveShiftReportSchema = z.object({
   shift_id: z.string().uuid(),
-  seller_id: z.string().uuid(),
-  closing_cash: moneySchema,
-  note: z.string().max(255).nullable().optional(),
+  note: z.string().max(500).nullable().optional(),
+});
+
+export const deleteReportSchema = z.object({
+  kind: z.enum(['daily', 'shift']),
+  id: z.string().uuid(),
 });
 
 /** إدارة المستخدمين (المالك) */

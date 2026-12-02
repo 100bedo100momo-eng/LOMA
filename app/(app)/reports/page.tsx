@@ -1,6 +1,8 @@
+import Link from 'next/link';
 import { requirePermission } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
 import { formatDate, formatMoney, formatWeight } from '@/lib/format';
+import { SaveReportButtons } from './SaveReportButtons';
 
 /** التقارير — المالك فقط */
 export default async function ReportsPage() {
@@ -25,6 +27,8 @@ export default async function ReportsPage() {
       .gte('created_at', new Date(Date.now() - 30 * 86400000).toISOString()),
   ]);
 
+  // ورديات اليوم (لعرض أزرار الحفظ وربط الوردية بتقريرها)
+  const todayShiftsRes = await supabaseServer.rpc('rpc_current_shift');
   const dash = todayRes.data?.[0] ?? null;
   const monthSales = monthRes.data ?? [];
   const topItems = topRes.data ?? [];
@@ -37,10 +41,21 @@ export default async function ReportsPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <h1 className="text-2xl font-extrabold text-olive-800 dark:text-olive-50">التقارير</h1>
-        <p className="text-sm text-olive-500 dark:text-olive-400">ملخص آخر 30 يوم — المالك فقط</p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold text-olive-800 dark:text-olive-50">التقارير</h1>
+          <p className="text-sm text-olive-500 dark:text-olive-400">ملخص آخر 30 يوم — المالك فقط</p>
+        </div>
+        <Link href="/reports/archive" className="btn-secondary text-sm">
+          🗂️ الجدول الاسترجاعي
+        </Link>
       </div>
+
+      <SaveReportButtons
+        shifts={((todayShiftsRes.data ?? []) as Array<{ id: string; label: string; status: string }>)
+          .filter((s) => s.status === 'closed')
+          .map((s) => ({ id: s.id, label: s.label }))}
+      />
 
       {/* المؤشرات */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

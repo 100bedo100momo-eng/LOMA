@@ -142,7 +142,7 @@ jobs:
               '| first3:', rows.slice(0, 3).map((x) => x.name).join(' / '),
               '| with_image:', rows.filter((x) => x.image_url).length);
           }
-          console.log('== returns + hr (0009) ==');
+          console.log('== returns + hr (0011) ==');
           {
             const ownerTok = cache['owner@loma.local'] || (cache['owner@loma.local'] = await token('owner@loma.local'));
             const hdr = { apikey: ANON, 'Content-Type': 'application/json', Authorization: `Bearer ${ownerTok}` };

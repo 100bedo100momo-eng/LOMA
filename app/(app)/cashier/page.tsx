@@ -13,7 +13,8 @@ import { ActionError } from '@/lib/errors';
 import { Receipt } from '@/components/Receipt';
 import { Modal, Notice, ProductImage, SubmitButton } from '@/components/ui';
 import { formatMoney, formatWeight, roundMoney, roundWeight, weightFromAmount } from '@/lib/format';
-import type { PosProduct, Sale, SaleItem } from '@/lib/types';
+import { shiftLabel, shiftPeriod, shiftPeriodOf, shiftPeriodFromHour, type ShiftPeriod } from '@/lib/shifts';
+import type { PosProduct, Sale, SaleItem, ShiftSummary } from '@/lib/types';
 
 type QtyMode = 'kg' | 'g' | 'price' | 'piece';
 
@@ -30,6 +31,14 @@ interface CartLine {
 interface ShiftInfo {
   id: string;
   opening_cash: number;
+  opened_at?: string | null;
+  seller_id?: string | null;
+  seller_name?: string | null;
+  status?: 'open' | 'closed';
+  /** اسم الوردية الكامل كما تبنيه قاعدة البيانات */
+  label?: string | null;
+  /** الفترة المحفوظة على الوردية: صباحية / مسائية */
+  period?: ShiftPeriod | null;
 }
 
 const PAYMENT_METHODS = [
@@ -76,6 +85,8 @@ export default function CashierPage() {
   const [customerPhone, setCustomerPhone] = useState('');
   const [isCredit, setIsCredit] = useState(false);
   const [shift, setShift] = useState<ShiftInfo | null>(null);
+  /** وردية مفتوحة في المحل لكنها لكاشير آخر */
+  const [otherOpenShift, setOtherOpenShift] = useState<ShiftInfo | null>(null);
   const [sellerName, setSellerName] = useState('البائع');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -85,6 +96,14 @@ export default function CashierPage() {
   const [shiftMode, setShiftMode] = useState<'open' | 'close'>('open');
   const [openingCash, setOpeningCash] = useState('');
   const [closingCash, setClosingCash] = useState('');
+  /** سبب العجز/الفائض — إجباري عند وجود فرق بين المعدود والمتوقع */
+  const [closingNote, setClosingNote] = useState('');
+  /** ملخص الوردية الحيّة (المتوقع من الخزنة) لعرضه في شاشة التسليم */
+  const [handover, setHandover] = useState<ShiftSummary | null>(null);
+  const [handoverBusy, setHandoverBusy] = useState(false);
+  /** الفترة المختارة لاسم الوردية (صباحية / مسائية) — الافتراضي حسب وقت الفتح */
+  const [shiftPeriodChoice, setShiftPeriodChoice] = useState<ShiftPeriod>(() => shiftPeriod(new Date()).key);
+  const [shiftBusy, setShiftBusy] = useState(false);
   const [showExpenseModal, setShowExpenseModal] = useState(false);
   const [expenseAmount, setExpenseAmount] = useState('');
   const [expenseNote, setExpenseNote] = useState('');
@@ -99,14 +118,41 @@ export default function CashierPage() {
     setProducts((data ?? []) as PosProduct[]);
   }, []);
 
+  /**
+   * تحميل الوردية المفتوحة.
+   * ١) ورديتي أنا أولاً (rpc_my_open_shift) — حتى يستطيع كل كاشير فتح ورديته.
+   * ٢) وإلا أي وردية مفتوحة في المحل (rpc_current_shift) لعرض أنها جارية.
+   * ٣) وإلا قراءة مباشرة من الجدول كبديل — حتى لا يتوقف الزر إذا تغيّرت السياسات.
+   */
   const loadShift = useCallback(async () => {
+    const apply = (mineRow: ShiftInfo | null, otherRow: ShiftInfo | null) => {
+      setShift(mineRow);
+      setOtherOpenShift(otherRow);
+      return mineRow ?? otherRow;
+    };
+
+    const mine = await supabase.rpc('rpc_my_open_shift');
+    if (!mine.error) {
+      const mineRow = (mine.data as ShiftInfo[] | null)?.[0] ?? null;
+      if (mineRow) return apply(mineRow, null);
+
+      // لا وردية لي → هل هناك وردية مفتوحة لكاشير آخر؟
+      const anyOpen = await supabase.rpc('rpc_current_shift');
+      const otherRow = anyOpen.error ? null : ((anyOpen.data as ShiftInfo[] | null)?.[0] ?? null);
+      return apply(null, otherRow);
+    }
+
+    // بديل: قراءة مباشرة من الجدول (كل الورديات المفتوحة)
     const { data } = await supabase
       .from('shifts')
-      .select('id, opening_cash')
+      .select('id, opening_cash, opened_at, seller_id, status')
       .eq('status', 'open')
-      .order('opened_at', { ascending: false })
-      .limit(1);
-    setShift(data && data.length > 0 ? (data[0] as ShiftInfo) : null);
+      .order('opened_at', { ascending: false });
+    const rows = (data as ShiftInfo[] | null) ?? [];
+    const me = await supabase.auth.getSession();
+    const myId = me.data.session?.user.id ?? null;
+    const mineRow = rows.find((r) => r.seller_id && r.seller_id === myId) ?? null;
+    return apply(mineRow, mineRow ? null : (rows[0] ?? null));
   }, []);
 
   useEffect(() => {
@@ -363,37 +409,113 @@ export default function CashierPage() {
   };
 
   // ===== الوردية والمصروف =====
+  /** يفتح نافذة فتح الوردية ويجهّز الفترة الافتراضية (حسب وقت الضغط) */
+  const startOpenShift = () => {
+    setError('');
+    setShiftPeriodChoice(shiftPeriod(new Date()).key);
+    setShiftMode('open');
+    setShowShiftModal(true);
+  };
+
+  /** يقفل نافذة فتح الوردية (زر «تقفيل»/«متابعة» في النافذة) */
+  const startCloseShift = () => {
+    setError('');
+    setShiftMode('close');
+    setClosingCash('');
+    setClosingNote('');
+    setShowShiftModal(true);
+    loadHandover();
+  };
+
+  /** يجيب المتوقع والمبيعات الكاش من الخزنة لعرض المتوقع قبل التسليم */
+  const loadHandover = async () => {
+    if (!shift) return;
+    setHandoverBusy(true);
+    try {
+      const { data, error: rpcError } = await supabase.rpc('rpc_shift_summary', {
+        p_shift_id: shift.id,
+      });
+      if (rpcError) throw rpcError;
+      setHandover((data as unknown as ShiftSummary) ?? null);
+    } catch {
+      setHandover(null);
+    } finally {
+      setHandoverBusy(false);
+    }
+  };
+
   const openShift = async () => {
     setError('');
+    setShiftBusy(true);
     try {
-      await openShiftAction({ seller_id: await currentUserId(), opening_cash: parseFloat(openingCash) || 0 });
+      const result = await openShiftAction({
+        seller_id: await currentUserId(),
+        opening_cash: parseFloat(openingCash) || 0,
+        period: shiftPeriodChoice,
+      });
+      const opened = await loadShift();
       setShowShiftModal(false);
       setOpeningCash('');
-      await loadShift();
-      setSuccess('تم فتح وردية جديدة');
+      const savedLabel = (result as { shift_label?: string } | undefined)?.shift_label;
+      const name = opened?.label || savedLabel || shiftLabel(new Date(), sellerName);
+      setSuccess(`تم فتح الوردية — ${name}`);
     } catch (e) {
       setError(e instanceof ActionError ? e.message : 'فشل فتح الوردية');
+    } finally {
+      setShiftBusy(false);
     }
   };
 
   const doCloseShift = async () => {
+    if (!shift) {
+      setError('لا توجد وردية مفتوحة لتقفيلها');
+      setShowShiftModal(false);
+      return;
+    }
+    const counted = parseFloat(closingCash);
+    if (!Number.isFinite(counted) || counted < 0) {
+      setError('ادخل النقدية المعدودة في الدرج — لا يمكن التسليم بدون عدّ النقود');
+      return;
+    }
+    // الفرق ظاهر أمام الكاشير — لا نرسل إلا مع كتابة السبب
+    if (Math.abs(handoverDiff) >= 0.01 && !closingNote.trim()) {
+      setError('فيه فرق بين المعدود والمتوقع — اكتب سبب العجز/الفائض');
+      return;
+    }
+
     setError('');
+    setShiftBusy(true);
     try {
       const result = await closeShiftAction({
-        shift_id: shift!.id,
+        shift_id: shift.id,
         seller_id: await currentUserId(),
-        closing_cash: parseFloat(closingCash) || 0,
+        closing_cash: counted,
+        note: closingNote.trim() || null,
       });
+      const closedName = currentShiftName;
+      const shortfall = Number(result?.shortfall ?? 0);
+      const surplus = Number(result?.surplus ?? 0);
       setShowShiftModal(false);
       setClosingCash('');
+      setClosingNote('');
+      setHandover(null);
       setShift(null);
+
+      const verdict =
+        shortfall > 0
+          ? `عجز ${formatMoney(shortfall)}`
+          : surplus > 0
+            ? `فائض ${formatMoney(surplus)}`
+            : 'مطابق للخزنة ✓';
       setSuccess(
-        `تم تقفيل الوردية — المتوقع ${formatMoney(result?.expected_cash ?? 0)}، الفرق ${formatMoney(
-          result?.difference ?? 0
-        )}`
+        `تم تسليم الوردية — ${closedName} — المعدود ${formatMoney(
+          counted
+        )}، المتوقع ${formatMoney(result?.expected_cash ?? 0)} — ${verdict}`
       );
     } catch (e) {
       setError(e instanceof ActionError ? e.message : 'فشل تقفيل الوردية');
+    } finally {
+      setShiftBusy(false);
     }
   };
 
@@ -418,6 +540,34 @@ export default function CashierPage() {
 
   const stepIndex = step === 'pick' ? 1 : step === 'qty' ? 2 : 3;
 
+  /** ===== حساب التسليم المباشر (عجز / فائض / مطابق) ===== */
+  const handoverExpected = Number(handover?.expected_cash ?? 0);
+  const countedNum = parseFloat(closingCash);
+  const hasCount = Number.isFinite(countedNum) && closingCash.trim() !== '';
+  const handoverDiff = hasCount ? roundMoney(countedNum - handoverExpected) : 0;
+  const handoverState: 'none' | 'matched' | 'shortfall' | 'surplus' = !hasCount
+    ? 'none'
+    : Math.abs(handoverDiff) < 0.01
+      ? 'matched'
+      : handoverDiff < 0
+        ? 'shortfall'
+        : 'surplus';
+
+  /**
+   * اسم من فتح الوردية: من الـ RPC إن رجع seller_name،
+   * وإلا إذا كانت الوردية للمستخدم الحالي فاسمه المعروض في الشاشة.
+   */
+  const myPeriod = shiftPeriodOf(shift?.period, shift?.opened_at);
+  const currentShiftName =
+    shift?.label ||
+    `وردية ${shift?.seller_name || sellerName} — ${myPeriod.label}`;
+  const otherShiftName =
+    otherOpenShift?.label ||
+    `وردية ${otherOpenShift?.seller_name || 'كاشير آخر'} — ${shiftPeriodOf(
+      otherOpenShift?.period,
+      otherOpenShift?.opened_at
+    ).label}`;
+
   return (
     <div className="flex flex-col gap-5 pb-24 lg:pb-0">
       {/* شريط الوضع */}
@@ -431,13 +581,24 @@ export default function CashierPage() {
         <div className="flex flex-wrap items-center gap-2">
           {shift ? (
             <>
-              <span className="badge-green">وردية مفتوحة</span>
-              <button type="button" onClick={() => setShiftMode('close')} className="btn-secondary !py-1.5 text-xs">
+              <span className="badge-green" title={currentShiftName}>
+                وردية مفتوحة — {myPeriod.label}
+              </span>
+              <button type="button" onClick={startCloseShift} className="btn-secondary !py-1.5 text-xs">
                 تقفيل الوردية
               </button>
             </>
+          ) : otherOpenShift ? (
+            <span className="badge-yellow" title={otherShiftName}>
+              وردية جارية — {otherOpenShift.seller_name || 'كاشير آخر'}
+            </span>
           ) : (
-            <button type="button" onClick={() => setShiftMode('open')} className="btn-secondary !py-1.5 text-xs">
+            <button
+              type="button"
+              onClick={startOpenShift}
+              className="btn-primary !py-1.5 text-xs"
+              aria-haspopup="dialog"
+            >
               فتح وردية
             </button>
           )}
@@ -1054,45 +1215,201 @@ export default function CashierPage() {
         size="sm"
       >
         {shiftMode === 'open' ? (
-          <div className="flex flex-col gap-3">
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              openShift();
+            }}
+          >
             <p className="text-sm text-olive-500 dark:text-olive-400">
-              ادي قيمة النقدية الموجودة في الدرج وقت فتح الوردية
+              اكتب قيمة النقدية الموجودة في الدرج وقت فتح الوردية
             </p>
+
+            {/* اسم الوردية = البائع/الكاشير الذي يفتحها + الفترة */}
+            <div className="card bg-olive-50/70 p-3 text-sm dark:bg-olive-900/30">
+              <p className="text-xs text-olive-500 dark:text-olive-400">اسم الوردية</p>
+              <p className="mt-0.5 font-bold text-olive-800 dark:text-olive-100">
+                {shiftLabel(new Date(), sellerName)}
+              </p>
+            </div>
+
             <div>
-              <label className="label">النقدية المعدود وقت الفتح</label>
+              <span className="label">الفترة</span>
+              <div className="grid grid-cols-2 gap-2" role="group" aria-label="فترة الوردية">
+                {(['morning', 'evening'] as const).map((p) => {
+                  const info = shiftPeriodFromHour(p === 'evening' ? 18 : 9);
+                  const active = shiftPeriodChoice === p;
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setShiftPeriodChoice(p)}
+                      className={`rounded-xl border px-3 py-2 text-sm font-semibold transition ${
+                        active
+                          ? 'border-olive-600 bg-olive-600 text-white shadow'
+                          : 'border-olive-300 bg-white text-olive-700 hover:bg-olive-50 dark:border-olive-800 dark:bg-olive-950/60 dark:text-olive-200'
+                      }`}
+                    >
+                      {info.emoji} {info.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-1 text-xs text-olive-400">يُختار تلقائياً حسب وقت فتح الوردية</p>
+            </div>
+
+            <div>
+              <label className="label" htmlFor="openingCash">
+                النقدية المعدود وقت الفتح
+              </label>
               <input
+                id="openingCash"
                 type="number"
                 min="0"
                 step="0.01"
+                inputMode="decimal"
+                autoFocus
                 className="input"
                 value={openingCash}
                 onChange={(e) => setOpeningCash(e.target.value)}
                 placeholder="0.00"
               />
             </div>
-            <SubmitButton onClick={openShift} loading={false}>
+            <SubmitButton type="submit" loading={shiftBusy}>
               فتح الوردية
             </SubmitButton>
-          </div>
+          </form>
         ) : (
-          <div className="flex flex-col gap-3">
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              doCloseShift();
+            }}
+          >
             <p className="text-sm text-olive-500 dark:text-olive-400">
-              ادي قيمة النقدية المعدود وقت التقفيل، ويعرض النظام المتوقع والفرق
+              عدّ النقود في الدرج واكتبها — لازم تطابق الخزنة، وأي فرق يُسجَّل عجزاً أو فائضاً
             </p>
+
+            {shift && (
+              <div className="card bg-olive-50/70 p-3 text-sm dark:bg-olive-900/30">
+                <p className="text-xs text-olive-500 dark:text-olive-400">الوردية الجارية</p>
+                <p className="mt-0.5 font-bold text-olive-800 dark:text-olive-100">{currentShiftName}</p>
+                <p className="mt-1 text-xs text-olive-500 dark:text-olive-400">
+                  نقدية الفتح: {formatMoney(shift.opening_cash)}
+                </p>
+              </div>
+            )}
+
+            {/* تفاصيل الخزنة: من أين جاء المتوقع */}
+            {handover ? (
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 rounded-xl border border-olive-200 bg-white p-3 text-xs dark:border-olive-800 dark:bg-olive-950/40">
+                <dt className="text-olive-500 dark:text-olive-400">نقدية الافتتاح</dt>
+                <dd className="text-left font-semibold tabular-nums text-olive-800 dark:text-olive-100">
+                  {formatMoney(handover.opening_cash)}
+                </dd>
+                <dt className="text-olive-500 dark:text-olive-400">مبيعات كاش</dt>
+                <dd className="text-left font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                  + {formatMoney(handover.cash_sales)}
+                </dd>
+                <dt className="text-olive-500 dark:text-olive-400">مرتجعات كاش</dt>
+                <dd className="text-left font-semibold tabular-nums text-rose-700 dark:text-rose-400">
+                  − {formatMoney(handover.returns_total)}
+                </dd>
+                <dt className="text-olive-500 dark:text-olive-400">مصروفات من الدرج</dt>
+                <dd className="text-left font-semibold tabular-nums text-rose-700 dark:text-rose-400">
+                  − {formatMoney(handover.expenses_total)}
+                </dd>
+                <dt className="text-olive-500 dark:text-olive-400">تحصيلات كاش</dt>
+                <dd className="text-left font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                  + {formatMoney(handover.collections_total)}
+                </dd>
+                <dt className="col-span-2 mt-1 flex items-center justify-between border-t border-olive-200 pt-1.5 text-sm dark:border-olive-800">
+                  <span className="font-bold text-olive-700 dark:text-olive-200">المتوقع في الدرج</span>
+                  <span className="font-extrabold tabular-nums text-olive-900 dark:text-white">
+                    {formatMoney(handoverExpected)}
+                  </span>
+                </dt>
+              </dl>
+            ) : (
+              <p className="text-xs text-olive-400">
+                {handoverBusy ? 'جارٍ حساب المتوقع من الخزنة…' : 'تعذّر تحميل ملخص الخزنة'}
+              </p>
+            )}
+
             <div>
-              <label className="label">النقدية المعدود وقت التقفيل</label>
+              <label className="label" htmlFor="closingCash">
+                النقدية المعدودة في الدرج <span className="text-rose-600">*</span>
+              </label>
               <input
+                id="closingCash"
                 type="number"
                 min="0"
                 step="0.01"
-                className="input"
+                inputMode="decimal"
+                autoFocus
+                required
+                className="input text-lg font-bold tabular-nums"
                 value={closingCash}
                 onChange={(e) => setClosingCash(e.target.value)}
                 placeholder="0.00"
               />
             </div>
-            <SubmitButton onClick={doCloseShift}>تقفيل الوردية</SubmitButton>
-          </div>
+
+            {/* حالة التسليم المباشرة */}
+            {handoverState === 'matched' && (
+              <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm font-bold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+                ✓ مطابق للخزنة — لا يوجد عجز ولا فائض
+              </div>
+            )}
+            {handoverState === 'shortfall' && (
+              <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-sm dark:border-rose-800 dark:bg-rose-950/40">
+                <p className="font-bold text-rose-800 dark:text-rose-300">
+                  عجز {formatMoney(Math.abs(handoverDiff))} — المعدود أقل من المتوقع
+                </p>
+                <p className="mt-0.5 text-xs text-rose-700 dark:text-rose-400">
+                  يُسجَّل العجز على الوردية ويُخصم من رصيد الخزنة عند التسليم
+                </p>
+              </div>
+            )}
+            {handoverState === 'surplus' && (
+              <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/40">
+                <p className="font-bold text-amber-800 dark:text-amber-300">
+                  فائض {formatMoney(handoverDiff)} — المعدود أكبر من المتوقع
+                </p>
+                <p className="mt-0.5 text-xs text-amber-700 dark:text-amber-400">
+                  يُسجَّل الفائض على الوردية ويُضاف لرصيد الخزنة عند التسليم
+                </p>
+              </div>
+            )}
+
+            {/* السبب إجباري عند وجود فرق */}
+            {handoverState !== 'none' && handoverState !== 'matched' && (
+              <div>
+                <label className="label" htmlFor="closingNote">
+                  سبب العجز/الفائض <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  id="closingNote"
+                  required
+                  className="input"
+                  value={closingNote}
+                  onChange={(e) => setClosingNote(e.target.value)}
+                  placeholder={
+                    handoverState === 'shortfall'
+                      ? 'مثال: نقص من الدرج، باقي عميل، خطأ عدّ…'
+                      : 'مثال: زيادة من باقي، بقشيش، خطأ عدّ…'
+                  }
+                />
+              </div>
+            )}
+
+            <SubmitButton type="submit" loading={shiftBusy}>
+              تسليم الوردية وتقفيلها
+            </SubmitButton>
+          </form>
         )}
       </Modal>
 

@@ -15,6 +15,13 @@ import {
   expenseSchema,
   openShiftSchema,
   closeShiftSchema,
+  saveDailyReportSchema,
+  registerReturnSchema,
+  employeeSchema,
+  attendancePunchSchema,
+  attendanceMarkSchema,
+  saveShiftReportSchema,
+  deleteReportSchema,
   createUserSchema,
   updateRoleSchema,
   updatePriceSchema,
@@ -29,12 +36,9 @@ import {
   createCollectionSchema,
   changePasswordSchema,
   settingsSchema,
-  registerReturnSchema,
-  employeeSchema,
-  attendancePunchSchema,
-  attendanceMarkSchema,
 } from './validation';
 import { roundMoney, roundWeight } from './format';
+import { shiftLabel, shiftPeriod, shiftPeriodFromHour } from './shifts';
 import { ActionError } from './errors';
 import type { Role } from './types';
 import { can, parseFeatures, parsePermissions, type PermKey } from './permissions';
@@ -320,26 +324,47 @@ export async function createExpenseAction(input: unknown) {
   return data?.[0];
 }
 
-/** فتح وردية بعدّ النقدية */
+/**
+ * فتح وردية بعدّ النقدية.
+ * اسم الوردية = اسم الكاشير الذي فتحها + الفترة (صباحية/مسائية).
+ * الفترة تُحسب من وقت الفتح على السيرفر (توقيت مصر) أو من الفترة التي اختارها الكاشير.
+ */
 export async function openShiftAction(input: unknown) {
   const parsed = openShiftSchema.parse(input);
-  const { userId } = await checkPermission(['shifts', 'cashier']);
+  const { userId, name } = await checkPermission(['shifts', 'cashier']);
 
   const { data, error } = await supabaseServer.rpc('rpc_open_shift', {
     p_seller_id: userId,
     p_opening_cash: roundMoney(parsed.opening_cash),
+    p_period: parsed.period ?? null,
   });
 
   if (error) throw new ActionError(error.message || 'فشل فتح الوردية');
+
+  const row = (data?.[0] ?? {}) as { shift_id?: string; opened_at?: string; period?: string; label?: string };
+  const shiftId = row.shift_id ?? null;
+  const chosenPeriod = row.period ?? parsed.period ?? null;
+  const period = chosenPeriod
+    ? shiftPeriodFromHour(chosenPeriod === 'evening' ? 18 : 9)
+    : shiftPeriod(row.opened_at ?? new Date());
+  const label = row.label ?? shiftLabel(row.opened_at ?? new Date(), name);
+
+  await audit(userId, name, 'shift_open', 'shifts', shiftId, {
+    label,
+    period: period.key,
+    period_label: period.label,
+    opening_cash: roundMoney(parsed.opening_cash),
+  });
+
   revalidatePath('/cashier');
   revalidatePath('/shifts');
-  return data?.[0];
+  return { ...row, shift_id: shiftId, shift_label: label, period: period.key };
 }
 
 /** تقفيل وردية — يعرض المتوقع مقابل المعدود والفرق */
 export async function closeShiftAction(input: unknown) {
   const parsed = closeShiftSchema.parse(input);
-  const { userId } = await checkPermission(['shifts', 'cashier']);
+  const { userId, name } = await checkPermission(['shifts', 'cashier']);
 
   const { data, error } = await supabaseServer.rpc('rpc_close_shift', {
     p_shift_id: parsed.shift_id,
@@ -349,9 +374,69 @@ export async function closeShiftAction(input: unknown) {
   });
 
   if (error) throw new ActionError(error.message || 'فشل تقفيل الوردية');
+
+  await audit(userId, name, 'shift_close', 'shifts', parsed.shift_id, {
+    closing_cash: roundMoney(parsed.closing_cash),
+    expected_cash: data?.[0]?.expected_cash ?? null,
+    difference: data?.[0]?.difference ?? null,
+  });
+
   revalidatePath('/cashier');
   revalidatePath('/shifts');
+  revalidatePath('/reports');
   return data?.[0];
+}
+
+/** حفظ تقرير الوردية في الجدول الاسترجاعي (المالك فقط) */
+export async function saveShiftReportAction(input: unknown) {
+  const parsed = saveShiftReportSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_save_shift_report', {
+    p_shift_id: parsed.shift_id,
+    p_note: parsed.note ?? null,
+  });
+  if (error) throw new ActionError(error.message || 'فشل حفظ تقرير الوردية');
+
+  await audit(userId, name, 'shift_report_save', 'shift_reports', parsed.shift_id, {
+    report_id: data ?? null,
+  });
+  revalidatePath('/reports');
+  return { report_id: data as string };
+}
+
+/** حفظ تقرير اليومية في الجدول الاسترجاعي (المالك فقط) */
+export async function saveDailyReportAction(input: unknown) {
+  const parsed = saveDailyReportSchema.parse(input ?? {});
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_save_daily_report', {
+    p_day: parsed.day || null,
+    p_note: parsed.note ?? null,
+  });
+  if (error) throw new ActionError(error.message || 'فشل حفظ تقرير اليومية');
+
+  await audit(userId, name, 'daily_report_save', 'daily_reports', parsed.day || null, {
+    report_id: data ?? null,
+  });
+  revalidatePath('/reports');
+  return { report_id: data as string };
+}
+
+/** حذف لقطة من الجدول الاسترجاعي (المالك فقط) */
+export async function deleteReportAction(input: unknown) {
+  const parsed = deleteReportSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { error } = await supabaseServer.rpc('rpc_delete_report', {
+    p_kind: parsed.kind,
+    p_id: parsed.id,
+  });
+  if (error) throw new ActionError(error.message || 'فشل حذف التقرير');
+
+  await audit(userId, name, `${parsed.kind}_report_delete`, `${parsed.kind}_reports`, parsed.id);
+  revalidatePath('/reports');
+  return { ok: true };
 }
 
 // ===========================================================================
