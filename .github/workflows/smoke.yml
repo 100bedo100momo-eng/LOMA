@@ -2,6 +2,11 @@ name: smoke
 on:
   push:
   workflow_dispatch:
+    inputs:
+      write:
+        description: 'تشغيل اختبار الكتابة (ينشئ بيانات اختبار مؤقتة)'
+        type: boolean
+        default: false
 permissions:
   contents: write
 jobs:
@@ -66,9 +71,6 @@ jobs:
             curl -sS -H "Cookie: $COOKIE" "$SITE/dashboard" | grep -o 'سُبْحَانَ اللهِ' | head -1
             echo "-- cashier structure (search + how-to hint) --"
             curl -sS -H "Cookie: $COOKIE" "$SITE/cashier" | grep -o 'دوس على الصنف عشان تكتب الكمية\|athkar-track' | sort -u | head -3
-            echo "-- build marker --"
-            curl -sS -H "Cookie: $COOKIE" "$SITE/dashboard" | grep -c 'المرتجعات' || true
-            curl -sS -o /dev/null -w 'depl /returns=%{http_code}\n' -H "Cookie: $COOKIE" "https://loma-pwuxac2b1-body-75a1.vercel.app/returns"
             echo "-- returns page --"
             curl -sS -o /tmp/ret.html -w 'status=%{http_code}\n' -H "Cookie: $COOKIE" "$SITE/returns"
             grep -o 'تسجيل مرتجع\|سجل المرتجعات\|athkar-track' /tmp/ret.html | sort -u | head -4
@@ -93,6 +95,7 @@ jobs:
           done
       - name: rest rls checks
         env:
+          SMOKE_WRITE: ${{ github.event_name == 'workflow_dispatch' && inputs.write && '1' || '0' }}
           ANON: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd2ZW9sdmZkenhhc2ZzanF4dXViIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NDUwMDEsImV4cCI6MjExMTQyMTAwMX0.TsJ6zdjOIEwsiNQkhC8d7l2IV1B-alpxBAtdfjfXuSQ
           SUPA: https://gveolvfdzxasfsjqxuub.supabase.co
         run: |
@@ -156,6 +159,7 @@ jobs:
             await call('rpc_attendance_summary', { p_from: '2026-11-01', p_to: '2026-11-30' });
             await call('rpc_payroll', { p_from: '2026-11-01', p_to: '2026-11-30' });
           }
+          if (process.env.SMOKE_WRITE === '1') {
           console.log('== write test: returns + attendance (ينشئ بيانات اختبار) ==');
           {
             const ownerTok = cache['owner@loma.local'] || (cache['owner@loma.local'] = await token('owner@loma.local'));
@@ -196,6 +200,9 @@ jobs:
               let lstRows = null; try { lstRows = JSON.parse(lst.raw); } catch {}
               console.log('returns list HTTP', lst.status, '| rows:', Array.isArray(lstRows) ? lstRows.length : '?');
             }
+          }
+          } else {
+            console.log('== write test skipped (dispatch with write=true لتشغيله) ==');
           }
           console.log('== الحسابات المخفية (hidden) ==');
           for (const email of ['owner@loma.local', 'seller@loma.local']) {
