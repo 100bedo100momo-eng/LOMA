@@ -543,7 +543,10 @@ BEGIN
            COUNT(a.id) FILTER (WHERE a.status IN ('present','late'))::int AS present_days,
            COUNT(a.id) FILTER (WHERE a.status = 'absent')::int AS absent_days,
            COUNT(a.id) FILTER (WHERE a.status = 'leave')::int AS leave_days,
-           public.loma_attendance_hours(e.id, v_from, v_to) AS hrs
+           public.loma_attendance_hours(e.id, v_from, v_to) AS hrs,
+           -- الساعات المصروفة بالفعل عبر hourly_payouts لا تُحتسب مرتين (0015)
+           COALESCE((SELECT sum(hp.hours) FROM public.hourly_payouts hp
+                      WHERE hp.employee_id = e.id AND hp.period_from >= v_from AND hp.period_to <= v_to), 0) AS paid_h
       FROM public.employees e
       LEFT JOIN public.attendance a ON a.employee_id = e.id AND a.work_date BETWEEN v_from AND v_to
      WHERE e.active AND e.status = 'active'
@@ -563,12 +566,12 @@ BEGIN
                             WHEN 'daily' THEN c.salary_amount
                             ELSE round(c.salary_amount * c.work_hours_per_day, 2) END,
          c.rate, c.days_range, c.present_days, c.absent_days, c.leave_days, round(c.hrs, 2),
-         CASE c.salary_type WHEN 'hourly' THEN round(c.hrs * c.salary_amount, 2)
+         CASE c.salary_type WHEN 'hourly' THEN round(GREATEST(c.hrs - c.paid_h, 0) * c.salary_amount, 2)
                             WHEN 'daily' THEN round(c.present_days * c.salary_amount, 2)
                             ELSE round((c.salary_amount / 30.0) * c.days_range, 2) END,
          CASE c.salary_type WHEN 'hourly' THEN 0 WHEN 'daily' THEN 0
                             ELSE round((c.salary_amount / 30.0) * c.absent_days, 2) END,
-         CASE c.salary_type WHEN 'hourly' THEN round(c.hrs * c.salary_amount, 2)
+         CASE c.salary_type WHEN 'hourly' THEN round(GREATEST(c.hrs - c.paid_h, 0) * c.salary_amount, 2)
                             WHEN 'daily' THEN round(c.present_days * c.salary_amount, 2)
                             ELSE round((c.salary_amount / 30.0) * (c.days_range - c.absent_days), 2) END,
          c.hours_mode, c.monthly_hours, c.target,
