@@ -302,7 +302,7 @@ export const registerReturnSchema = z.object({
   customer_name: z.string().trim().max(100).nullable().optional(),
   customer_phone: z.string().trim().max(30).nullable().optional(),
   reason: textSchema(300),
-  disposition: z.enum(['stock', 'waste']),
+  disposition: z.enum(['stock', 'waste', 'reuse']),
   refund_method: z.enum(['cash', 'wallet', 'instapay', 'card', 'credit', 'none']).default('cash'),
   note: z.string().trim().max(300).nullable().optional(),
   items: z
@@ -352,3 +352,25 @@ export const payrollRangeSchema = z.object({
   from: z.string().trim().min(10).max(10),
   to: z.string().trim().min(10).max(10),
 });
+
+/* ===== حسابات الموظفين (0013) ===== */
+export const employeeAdjustmentSchema = z.object({
+  employee_id: z.string().uuid(),
+  kind: z.enum(['advance', 'deduction', 'bonus']),
+  amount: moneySchema.refine((v) => v > 0, 'المبلغ لازم يكون أكبر من صفر'),
+  reason: z.string().trim().max(300).optional(),
+  effective_date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'تاريخ غير صالح')
+    .optional(),
+});
+
+export const payrollSettleSchema = z.object({
+  employee_id: z.string().uuid(),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'تاريخ غير صالح'),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'تاريخ غير صالح'),
+  pay_now: z.boolean().default(true),
+  note: z.string().trim().max(300).optional(),
+});
+
+export const payrollPaySchema = z.object({ payment_id: z.string().uuid() });

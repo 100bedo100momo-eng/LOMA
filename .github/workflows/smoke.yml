@@ -86,7 +86,7 @@ jobs:
             curl -sS -H "Cookie: $COOKIE" "$SITE/cashier" | grep -o 'water-cursor' | sort -u | head -2
             echo "-- mobile bar markup on /dashboard --"
             curl -sS -H "Cookie: $COOKIE" "$SITE/dashboard" | grep -o 'no-scrollbar\|snap-mandatory\|overscroll-x-contain' | sort -u | head -5
-            for p in / /dashboard /cashier /products /inventory /purchases /suppliers /deliveries /shifts /reports /invoices /invoices/new /orders /notifications /password /customers /expenses /users /audit /settings; do
+            for p in / /dashboard /accounts /cashier /products /inventory /purchases /suppliers /deliveries /shifts /reports /invoices /invoices/new /orders /notifications /password /customers /expenses /users /audit /settings; do
               printf '%-12s ' "$p"
               curl -sS -o /tmp/p.html -w 'status=%{http_code} ' -H "Cookie: $COOKIE" "$SITE$p" || echo ERR
               if grep -q 'Application error' /tmp/p.html; then echo -n 'APP_ERROR '; fi
@@ -382,6 +382,85 @@ jobs:
           console.log('seller save_settings HTTP', sellerWrite.status, '| denied:', /غير مصرّح|42501/.test(sellerWriteText));
           JS
           node /tmp/settings.mjs
+
+      - name: accounts + employee statements checks
+        env:
+          ANON: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd2ZW9sdmZkenhhc2ZzanF4dXViIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NDUwMDEsImV4cCI6MjExNDIxMDAxMSJ9.TsJ6zdjOIEwsiNQkhC8d7l2IV1B-alpxBAtdfjfXuSQ
+          SUPA: https://gveolvfdzxasfsjqxuub.supabase.co
+          SITE: https://loma-flax.vercel.app
+        run: |
+          exec >> smoke.log 2>&1
+          cat > /tmp/accounts.mjs <<'JS'
+          const ANON = process.env.ANON, SUPA = process.env.SUPA, SITE = process.env.SITE;
+          const REF = 'gveolvfdzxasfsjqxuub';
+          async function login(email) {
+            const r = await fetch(`${SUPA}/auth/v1/token?grant_type=password`, {
+              method: 'POST', headers: { apikey: ANON, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email, password: '1234' }),
+            });
+            const s = await r.json();
+            const session = { access_token: s.access_token, token_type: s.token_type, expires_in: s.expires_in,
+              expires_at: s.expires_at, refresh_token: s.refresh_token, user: s.user };
+            return { token: s.access_token, cookie: `sb-${REF}-auth-token=base64-` + Buffer.from(JSON.stringify(session)).toString('base64url') };
+          }
+          const owner = await login('owner@loma.local');
+          const seller = await login('seller@loma.local');
+          const hdr = (t) => ({ apikey: ANON, 'Content-Type': 'application/json', Authorization: `Bearer ${t}` });
+          const rpc = async (name, body, tok) => {
+            const r = await fetch(`${SUPA}/rest/v1/rpc/${name}`, { method: 'POST', headers: hdr(tok), body: JSON.stringify(body) });
+            const raw = await r.text();
+            let j = null; try { j = JSON.parse(raw); } catch {}
+            return { status: r.status, raw, json: j };
+          };
+
+          console.log('== شجرة الحسابات وحسابات الموظفين ==');
+          const sum = await rpc('rpc_accounts_summary', { p_from: '2026-10-01', p_to: '2026-12-31' }, owner.token);
+          const row = Array.isArray(sum.json) ? sum.json[0] : null;
+          console.log('summary HTTP', sum.status, '| revenue:', row && row.sales_revenue, '| returns:', row && row.sales_returns,
+            '| cogs:', row && row.cogs, '| gross:', row && row.gross_profit, '| net:', row && row.net_profit,
+            '| cash:', row && row.cash_balance, '| inventory:', row && row.inventory_value, '| entries:', row && row.entries_count);
+          const chart = await rpc('rpc_accounts_overview', { p_from: '2026-10-01', p_to: '2026-12-31' }, owner.token);
+          console.log('overview HTTP', chart.status, '| accounts:', Array.isArray(chart.json) ? chart.json.length : 0);
+          const sts = await rpc('rpc_employees_statements', {}, owner.token);
+          console.log('employees_statements HTTP', sts.status, '| employees:', Array.isArray(sts.json) ? sts.json.length : 0);
+          const search = await rpc('rpc_invoice_search', { p_query: '' }, owner.token);
+          console.log('invoice_search HTTP', search.status, '| rows:', Array.isArray(search.json) ? search.json.length : 0);
+          const denied = await rpc('rpc_accounts_summary', { p_from: '2026-10-01', p_to: '2026-12-31' }, seller.token);
+          console.log('seller summary HTTP', denied.status, '| blocked:', denied.status >= 400);
+
+          const page = async (who, path) => {
+            const r = await fetch(`${SITE}${path}`, { headers: { cookie: who.cookie }, redirect: 'manual' });
+            return { status: r.status, html: await r.text() };
+          };
+          const acc = await page(owner, '/accounts');
+          console.log('/accounts (owner) HTTP', acc.status,
+            '| chart:', acc.html.includes('شجرة الحسابات'),
+            '| net-profit:', acc.html.includes('صافي الربح'),
+            '| employees:', acc.html.includes('حسابات الموظفين'),
+            '| app-error:', acc.html.includes('Application error'));
+          const sellerAccounts = await page(seller, '/accounts');
+          console.log('seller /accounts HTTP', sellerAccounts.status, '(307 = محجوب)');
+          const returns = await page(owner, '/returns');
+          console.log('/returns HTTP', returns.status,
+            '| from-invoice:', returns.html.includes('مرتجع من فاتورة'),
+            '| reuse:', returns.html.includes('إعادة تشغيل'),
+            '| app-error:', returns.html.includes('Application error'));
+          const invoices = await page(owner, '/invoices');
+          console.log('/invoices HTTP', invoices.status,
+            '| status-col:', invoices.html.includes('الحالة'),
+            '| completed-label:', invoices.html.includes('نُفذت'),
+            '| app-error:', invoices.html.includes('Application error'));
+          const emp = await rpc('rpc_employees_list', {}, owner.token);
+          const first = Array.isArray(emp.json) && emp.json[0];
+          if (first) {
+            const detail = await page(owner, `/employees/${first.id}`);
+            console.log('/employees/[id] HTTP', detail.status,
+              '| statement:', detail.html.includes('كشف الحساب'),
+              '| status-badge:', /مدفوع|غير مدفوع|لا يوجد مرتب/.test(detail.html),
+              '| app-error:', detail.html.includes('Application error'));
+          }
+          JS
+          node /tmp/accounts.mjs
 
       - name: publish log
         run: |
