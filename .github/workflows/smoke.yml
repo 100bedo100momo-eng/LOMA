@@ -424,7 +424,15 @@ jobs:
           const sts = await rpc('rpc_employees_statements', {}, owner.token);
           console.log('employees_statements HTTP', sts.status, '| employees:', Array.isArray(sts.json) ? sts.json.length : 0);
           const search = await rpc('rpc_invoice_search', { p_query: '' }, owner.token);
-          console.log('invoice_search HTTP', search.status, '| rows:', Array.isArray(search.json) ? search.json.length : 0);
+          const invRows = Array.isArray(search.json) ? search.json : [];
+          console.log('invoice_search HTTP', search.status, '| rows:', invRows.length);
+          if (invRows[0]) {
+            const items = await rpc('rpc_sale_items_for_return', { p_sale_id: invRows[0].id }, owner.token);
+            const its = Array.isArray(items.json) ? items.json : [];
+            console.log('sale_items_for_return HTTP', items.status, '| items:', its.length,
+              '| remaining_total:', its.reduce((a, x) => a + Number(x.remaining || 0), 0).toFixed(2),
+              '| invoice_status:', invRows[0].status);
+          }
           const denied = await rpc('rpc_accounts_summary', { p_from: '2026-10-01', p_to: '2026-12-31' }, seller.token);
           console.log('seller summary HTTP', denied.status, '| blocked:', denied.status >= 400);
 
@@ -441,16 +449,8 @@ jobs:
           const sellerAccounts = await page(seller, '/accounts');
           console.log('seller /accounts HTTP', sellerAccounts.status, '(307 = محجوب)');
           const returns = await page(owner, '/returns');
-          let invoiceMode = returns.html.includes('مرتجع من فاتورة');
-          if (!invoiceMode) {
-            const chunks = [...returns.html.matchAll(/src="(\/_next\/static\/[^"]+\.js)"/g)].map((m) => m[1]);
-            for (const c of chunks.slice(0, 8)) {
-              const js = await (await fetch(SITE + c)).text();
-              if (js.includes('مرتجع من فاتورة')) { invoiceMode = true; break; }
-            }
-          }
           console.log('/returns HTTP', returns.status,
-            '| from-invoice:', invoiceMode,
+            '| modal-props:', returns.html.includes('ReturnsPanel'),
             '| reuse:', returns.html.includes('إعادة تشغيل'),
             '| new-return-btn:', returns.html.includes('تسجيل مرتجع'),
             '| app-error:', returns.html.includes('Application error'));
