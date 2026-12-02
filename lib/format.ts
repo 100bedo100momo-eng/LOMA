@@ -76,3 +76,46 @@ export function formatDateTime(value: string | Date | null | undefined): string 
 export function todayEgypt(): string {
   return new Date().toLocaleDateString('sv-SE', { timeZone: 'Africa/Cairo' });
 }
+
+/** الساعة العربية (ساعة:دقيقة ص/م) بالتوقيت المصري — للتوقيتات المسجّلة */
+export function formatTime(value: string | Date | null | undefined): string {
+  if (!value) return '—';
+  const d = typeof value === 'string' ? new Date(value) : value;
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleTimeString('ar-EG', {
+    timeZone: 'Africa/Cairo',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+/** الساعة الحيّة مع الثواني — تُستخدم في زر الحضور/الانصراف */
+export function formatClock(value: Date | string | null | undefined): string {
+  if (!value) return '—';
+  const d = typeof value === 'string' ? new Date(value) : value;
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleTimeString('ar-EG', {
+    timeZone: 'Africa/Cairo',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  });
+}
+
+/** عدد ساعات مقروء (٥٫٢٥ س) */
+export function formatHours(value: number | string | null | undefined): string {
+  if (value === null || value === undefined || value === '') return '—';
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '—';
+  return `${n.toLocaleString('ar-EG', { maximumFractionDigits: 2 })} س`;
+}
+
+/** اسم اليوم بالعربي من تاريخ ISO */
+export function formatWeekday(value: string | Date | null | undefined): string {
+  if (!value) return '';
+  const d = typeof value === 'string' ? new Date(value) : value;
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('ar-EG', { weekday: 'long' });
+}

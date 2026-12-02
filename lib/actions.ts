@@ -1117,3 +1117,32 @@ export async function saveEmployeeMediaAction(input: unknown) {
   revalidatePath(`/employees/${parsed.id}`);
   return true;
 }
+
+/* ============================================================================
+ * حضور الموظف لنفسه (زر الشريط العلوي) — 0012
+ * ==========================================================================*/
+export async function punchMyAttendanceAction(input: unknown) {
+  const parsed = z.object({ action: z.enum(['in', 'out']) }).parse(input);
+  const { userId, name } = await checkPermission(['employees', 'cashier', 'inventory', 'shifts']);
+
+  const { data: employee } = await supabaseServer
+    .from('employees')
+    .select('id, full_name')
+    .eq('profile_id', userId)
+    .eq('active', true)
+    .maybeSingle();
+
+  if (!employee) throw new ActionError('حسابك غير مربوط بملف موظف — اطلب من المالك ربطه');
+
+  const { data, error } = await supabaseServer.rpc('rpc_attendance_punch', {
+    p_employee_id: employee.id,
+    p_action: parsed.action,
+  });
+  if (error) throw new ActionError(error.message || 'فشل تسجيل الحضور');
+
+  await audit(userId, name, parsed.action === 'in' ? 'attendance_in' : 'attendance_out', 'attendance', employee.id, {
+    employee_name: employee.full_name,
+  });
+  revalidatePath('/employees');
+  return data;
+}

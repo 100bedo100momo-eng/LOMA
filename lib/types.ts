@@ -465,6 +465,32 @@ export interface Employee {
   today_check_out: string | null;
 }
 
+/** حضور المستخدم الحالي اليوم (0012) */
+export interface MyAttendance {
+  employee_id: string;
+  full_name: string;
+  job_title: string;
+  work_date: string | null;
+  status: AttendanceStatus | null;
+  check_in: string | null;
+  check_out: string | null;
+  hours: number | null;
+}
+
+/** صف في سجل الحضور بالتوقيتات (0012) */
+export interface AttendanceLogRow {
+  work_date: string;
+  employee_id: string;
+  full_name: string;
+  job_title: string;
+  status: AttendanceStatus;
+  check_in: string | null;
+  check_out: string | null;
+  hours: number | null;
+  note: string | null;
+  marked_at: string | null;
+}
+
 export interface AttendanceSummaryRow {
   employee_id: string;
   full_name: string;
