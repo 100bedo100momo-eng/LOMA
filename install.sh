@@ -13,7 +13,7 @@ if [ -f package.json ]; then
 fi
 
 echo "LOMA: no source in workspace — trying to fetch from GitHub"
-BRANCH="${LOMA_BRANCH:-arena/56a20b31-loma}"
+BRANCH="${LOMA_BRANCH:-main}"
 if [ -n "$LOMA_GIT_TOKEN" ]; then
   git clone --depth 1 --branch "$BRANCH" \
     "https://x-access-token:${LOMA_GIT_TOKEN}@github.com/100bedo100momo-eng/LOMA.git" /tmp/loma-src
