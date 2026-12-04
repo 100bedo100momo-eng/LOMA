@@ -1,6 +1,6 @@
 import { requirePermission } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
-import { formatMoney } from '@/lib/format';
+import { formatDateShort, formatMoney } from '@/lib/format';
 
 /** صفحة الموردين — المالك فقط، مع كشف حساب لكل مورد */
 export default async function SuppliersPage() {
@@ -68,7 +68,7 @@ export default async function SuppliersPage() {
                           <span className="text-olive-600 dark:text-olive-300">
                             {r.invoice_no || 'شراء'}
                             <br />
-                            <span className="text-[10px] text-olive-400">{new Date(r.created_at).toLocaleDateString('ar-EG')}</span>
+                            <span className="text-[10px] text-olive-400">{formatDateShort(r.created_at)}</span>
                           </span>
                           <span className="font-bold text-olive-700 dark:text-olive-200">{formatMoney(r.amount)}</span>
                           <span className="text-xs text-green-600">

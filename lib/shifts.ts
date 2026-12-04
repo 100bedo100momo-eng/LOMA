@@ -51,14 +51,15 @@ export function shiftPeriod(date: string | Date | null | undefined): ShiftPeriod
   const d = typeof date === 'string' ? new Date(date) : date;
   if (Number.isNaN(d.getTime())) return periodOfHour(9);
   try {
-    const hour = Number(
-      new Intl.DateTimeFormat('en-GB', {
-        timeZone: SHIFT_TIME_ZONE,
-        hour: '2-digit',
-        hour12: false,
-      }).format(d)
-    );
-    return periodOfHour(Number.isFinite(hour) ? hour : 0);
+    // الساعة بتوقيت القاهرة دائماً — نفس النتيجة على السيرفر (UTC) وعلى الهاتف
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: SHIFT_TIME_ZONE,
+      hour: '2-digit',
+      hour12: false,
+    }).formatToParts(d);
+    const raw = Number(parts.find((p) => p.type === 'hour')?.value ?? '');
+    if (!Number.isFinite(raw)) return periodOfHour(9);
+    return periodOfHour(raw === 24 ? 0 : raw);
   } catch {
     return periodOfHour(d.getHours());
   }

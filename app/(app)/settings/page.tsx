@@ -3,7 +3,7 @@ import { requireRole } from '@/lib/auth';
 import { getSettings } from '@/lib/settings';
 import { supabaseServer } from '@/lib/supabase/server';
 import { SettingsForm } from '@/components/SettingsForm';
-import { formatDateTime, formatMoney, todayEgypt } from '@/lib/format';
+import { formatDateTime, formatMoney, startOfStoreDayIso } from '@/lib/format';
 
 export const metadata = { title: 'الإعدادات — لوما' };
 export const dynamic = 'force-dynamic';
@@ -43,7 +43,8 @@ export default async function SettingsPage() {
   await requireRole(['owner']);
   const settings = await getSettings();
 
-  const dayStart = `${todayEgypt()}T00:00:00+02:00`;
+  // بداية اليوم بتوقيت القاهرة (يراعي التوقيت الصيفي المصري تلقائياً)
+  const dayStart = startOfStoreDayIso();
 
   const [{ data: users }, { data: logs }, { data: salesToday }] = await Promise.all([
     supabaseServer
