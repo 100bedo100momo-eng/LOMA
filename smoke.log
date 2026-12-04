@@ -1,0 +1,234 @@
+== mobile nav markup (login page) ==
+== catalog images ==
+/products/v2/olives-kalamata.jpg           status=200 bytes=77566
+/products/v2/halawa-hazelnut.jpg           status=200 bytes=98283
+/products/v2/olive-oil-big.jpg             status=200 bytes=52614
+/products/v2/olives-premium-mix.jpg        status=200 bytes=104215
+/products/v2/cucumber-indian.jpg           status=200 bytes=78041
+== athkar css (from /login bundle) ==
+css file: /_next/static/css/b9c8f0c8ffb76765.css
+athkar-duration:260s
+athkar-scroll
+== anonymous ==
+/ -> status=307 loc=https://loma-flax.vercel.app/login
+/login -> status=200 loc=
+/dashboard -> status=307 loc=https://loma-flax.vercel.app/login
+===== user 1001 (owner@loma.local) =====
+sb-gveolvfdzxasfsjqxuub-auth-token=base64-eyJhY2Nlc3NfdG9rZW
+-- /invoices/new invoice type tabs --
+اختر منتجاً
+فاتورة استخراج (بيع)
+فاتورة تحصيل (سداد)
+-- cashier flow (منتج → كمية → إنهاء الطلب) --
+إنهاء الطلب
+بالسعر
+جرام
+-- athkar ticker (dashboard) --
+athkar-track
+سُبْحَانَ اللهِ
+-- cashier structure (search + how-to hint) --
+athkar-track
+دوس على الصنف عشان تكتب الكمية
+-- returns page --
+status=200
+athkar-track
+تسجيل مرتجع
+سجل المرتجعات
+-- reports archive (owner) --
+archive status=200
+الجدول الاسترجاعي
+ورديات
+يوميات
+-- employees page --
+status=200
+الموظفون والحضور
+موظف جديد
+-- owner product delete button --
+-- expenses categories (0015) --
++ تصنيف
+مصاريف ثابتة
+مصاريف خامات
+-- suppliers multi-pull (0015) --
+سحب أصناف
+مورد جديد
+-- inventory composite (0015) --
+تقرير مجمّع
+منتجات مجمّعة
+-- water cursor markup --
+water-cursor
+-- mobile bar markup on /dashboard --
+no-scrollbar
+overscroll-x-contain
+snap-mandatory
+/            status=307 
+/dashboard   status=200 
+/accounts    status=200 
+/cashier     status=200 
+/products    status=200 
+/inventory   status=200 
+/purchases   status=200 
+/suppliers   status=200 
+/deliveries  status=200 
+/shifts      status=200 
+/reports     status=200 h1=class="text-lg font-bold text-green-600">٦٩٠٫٠٠ ج.م 
+/invoices    status=200 
+/invoices/new status=200 
+/orders      status=200 
+/notifications status=200 
+/password    status=200 
+/customers   status=200 
+/expenses    status=200 
+/users       status=200 
+/audit       status=200 
+/settings    status=200 
+===== user 1002 (seller@loma.local) =====
+sb-gveolvfdzxasfsjqxuub-auth-token=base64-eyJhY2Nlc3NfdG9rZW
+-- /invoices/new invoice type tabs --
+اختر منتجاً
+فاتورة استخراج (بيع)
+فاتورة تحصيل (سداد)
+-- cashier flow (منتج → كمية → إنهاء الطلب) --
+إنهاء الطلب
+بالسعر
+جرام
+-- athkar ticker (dashboard) --
+-- cashier structure (search + how-to hint) --
+athkar-track
+دوس على الصنف عشان تكتب الكمية
+-- returns page --
+status=200
+athkar-track
+تسجيل مرتجع
+سجل المرتجعات
+-- reports archive (owner) --
+archive status=307
+-- employees page --
+status=307
+الموظفون والحضور
+-- owner product delete button --
+-- expenses categories (0015) --
+مصاريف ثابتة
+مصاريف خامات
+-- suppliers multi-pull (0015) --
+-- inventory composite (0015) --
+-- water cursor markup --
+water-cursor
+-- mobile bar markup on /dashboard --
+/            status=307 
+/dashboard   status=307 
+/accounts    status=307 
+/cashier     status=200 
+/products    status=307 
+/inventory   status=307 
+/purchases   status=307 
+/suppliers   status=307 
+/deliveries  status=200 
+/shifts      status=200 
+/reports     status=307 
+/invoices    status=200 
+/invoices/new status=200 
+/orders      status=200 
+/notifications status=307 
+/password    status=200 
+/customers   status=307 
+/expenses    status=200 
+/users       status=307 
+/audit       status=307 
+/settings    status=307 
+===== user 1003 (storekeeper@loma.local) =====
+sb-gveolvfdzxasfsjqxuub-auth-token=base64-eyJhY2Nlc3NfdG9rZW
+-- /invoices/new invoice type tabs --
+-- cashier flow (منتج → كمية → إنهاء الطلب) --
+-- athkar ticker (dashboard) --
+-- cashier structure (search + how-to hint) --
+-- returns page --
+status=200
+athkar-track
+سجل المرتجعات
+-- reports archive (owner) --
+archive status=307
+-- employees page --
+status=307
+الموظفون والحضور
+-- owner product delete button --
+-- expenses categories (0015) --
+-- suppliers multi-pull (0015) --
+-- inventory composite (0015) --
+تقرير مجمّع
+منتجات مجمّعة
+-- water cursor markup --
+-- mobile bar markup on /dashboard --
+/            status=307 
+/dashboard   status=307 
+/accounts    status=307 
+/cashier     status=307 
+/products    status=307 
+/inventory   status=200 
+/purchases   status=307 
+/suppliers   status=307 
+/deliveries  status=307 
+/shifts      status=307 
+/reports     status=307 
+/invoices    status=307 
+/invoices/new status=307 
+/orders      status=307 
+/notifications status=307 
+/password    status=200 
+/customers   status=307 
+/expenses    status=307 
+/users       status=307 
+/audit       status=307 
+/settings    status=307 
+== REST/RLS checks (new tables) ==
+owner@loma.local           orders?select=id,order_no,order_items(produc   HTTP 200 [{"id":"380953c5-de7c-4e5e-a895-d75bc3c4c9ea","order_no":"ORD-261130-003","order_items":[{
+owner@loma.local           collections?select=id,collection_no            HTTP 200 [{"id":"7714fce2-3b34-4d62-9f40-6b0e09006ef7","collection_no":"COL-261130-003"}]
+owner@loma.local           notifications?select=id,kind&limit=2           HTTP 200 [{"id":"6f473ec4-e5f5-42c7-8ebc-ae57ad33cc2b","kind":"invoice"}, 
+ {"id":"861f963b-becc-46
+seller@loma.local          orders?select=id                               HTTP 200 [{"id":"380953c5-de7c-4e5e-a895-d75bc3c4c9ea"}]
+seller@loma.local          notifications?select=id                        HTTP 200 []
+storekeeper@loma.local     orders?select=id                               HTTP 200 []
+== catalog v2 (rpc_pos_products) ==
+HTTP 200 | items: 41 | first3: طرشي كبير / طرشي صغير / بوليف فاخر | with_image: 41
+== returns + hr (0011) ==
+rpc_returns_list         HTTP 200 | rows: 1 
+rpc_employees_list       HTTP 200 | rows: 1 
+rpc_attendance_summary   HTTP 200 | rows: 1 
+rpc_payroll              HTTP 200 | rows: 1 
+rpc_attendance_log       HTTP 200 | rows: 1 
+rpc_my_attendance        HTTP 200 | rows: 0 
+== write test skipped (dispatch with write=true لتشغيله) ==
+== الحسابات المخفية (hidden) ==
+owner@loma.local           hidden rows visible: 0
+seller@loma.local          hidden rows visible: 0
+== PDF / حذف الفواتير ==
+latest invoice: #1054 27c38cf8-328b-4494-9fba-e8976aa20c51
+/invoices/[id]  HTTP 200 | sheet: true | pdf-btn: true | delete-btn: true | app-error: false
+/invoices/[id]?print=1 HTTP 200
+sheet text: ذف الفاتورة بمقاس A4 — في نافذة الطباعة اختر الوجهة «حفظ بصيغة PDF». لوما محل مخللات · نظام لوما فاتورة استخراج (بيع) رقم الفاتورة: 1054 ٤ ديسمبر ٢٠٢٦، ٠٤:٣٢ م العميل عميل نقدي البائع المالك / المدير طريقة الدفع نقدي النوع بيع نقدي م الصنف الوحدة الكمية السعر الإجمالي 1 بصل بيكلز كجم ٠٫٧٥٠ كجم ١٦٠٫٠٠ ج.م ١٢٠٫٠٠ ج.م 2 مربى تين قطعة 0.458 ١٢٠٫٠٠ ج.م ٥٥٫٠٠ ج.م 3 حلاوة بلدي نوتلة بندق كجم ٠٫٢٥٠ كجم ٢٥٠٫٠٠ ج.م ٦٢٫٥٠ ج.م إجمالي الأصناف 3 صنف · الكمية الإجمالية ١٫٤٥٨ كجم المجموع ٢٣٧٫٥٠ ج.م الخصم - ٧٫٥٠
+money markers: ج.م x10 | digits: 88
+/invoices/[id]/receipt HTTP 200 | thermal: true | app-error: false
+/invoices HTTP 200 | pdf-links: true | delete-btns: 33
+seller void_sale HTTP 403 | denied: true | {"code":"42501","details":null,"hint":null,"message":"غير مصرّح: حذف الفواتير للمالك فقط"}
+invoice intact after seller attempt: true
+seller /invoices HTTP 200 (307/308 = محجوب عن البائع)
+== الإعدادات والصلاحيات والحضور ==
+/settings (owner) HTTP 200 | حضور: true | صلاحيات: true | حفظ: true | app-error: false
+seller /settings 307 | seller /reports 307 | seller /cashier 200
+keeper /inventory 200 | keeper /cashier 307
+(307 = محجوب بالصلاحيات، 200 = مسموح)
+seller touch_presence HTTP 204
+seller last_seen fresh: true | path: /cashier
+seller read app_settings HTTP 200
+seller save_settings HTTP 403 | denied: true
+== شجرة الحسابات وحسابات الموظفين ==
+summary HTTP 200 | revenue: 5291.06 | returns: 700 | cogs: 1132.17 | gross: 3458.89 | net: 2438.89 | cash: 3991.06 | inventory: 124282.83 | entries: 131
+overview HTTP 200 | accounts: 30
+employees_statements HTTP 200 | employees: 1
+invoice_search HTTP 200 | rows: 25
+sale_items_for_return HTTP 200 | items: 3 | remaining_total: 1.46 | invoice_status: completed
+seller summary HTTP 403 | blocked: true
+/accounts (owner) HTTP 200 | chart: true | net-profit: true | employees: true | app-error: false
+seller /accounts HTTP 307 (307 = محجوب)
+/returns HTTP 200 | modal-props: true | reuse: true | new-return-btn: true | app-error: false
+/invoices HTTP 200 | status-col: true | completed-label: true | app-error: false
+/employees/[id] HTTP 200 | statement: true | status-badge: true | app-error: false
