@@ -12,6 +12,7 @@ import {
 } from '@/lib/actions';
 import { ActionError } from '@/lib/errors';
 import { formatDate, formatMoney, formatTime } from '@/lib/format';
+import { startOfStoreMonthKey, storeDateKey } from '@/lib/format';
 import type {
   AccountRow,
   AccountsSummary,
@@ -49,10 +50,6 @@ const STATUS_CLASS: Record<string, string> = {
   partial: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
 };
 
-function iso(date: Date) {
-  return date.toISOString().slice(0, 10);
-}
-
 export function AccountsPanel({
   initialSummary,
   initialAccounts,
@@ -76,18 +73,21 @@ export function AccountsPanel({
   const [payments, setPayments] = useState<PayrollPaymentRow[]>(initialPayments);
 
   const [rangeKey, setRangeKey] = useState<'month' | 'prev' | 'year' | 'custom'>('month');
-  const [from, setFrom] = useState(iso(new Date(new Date().getFullYear(), new Date().getMonth(), 1)));
-  const [to, setTo] = useState(iso(new Date()));
+  const [from, setFrom] = useState(startOfStoreMonthKey());
+  const [to, setTo] = useState(storeDateKey());
 
   const range = useMemo(() => {
-    const now = new Date();
-    if (rangeKey === 'month') return { from: iso(new Date(now.getFullYear(), now.getMonth(), 1)), to: iso(now) };
+    // حدود الشهر تُحسب من تقويم القاهرة، لا من تقويم المتصفح
+    if (rangeKey === 'month') return { from: startOfStoreMonthKey(), to: storeDateKey() };
     if (rangeKey === 'prev') {
-      const start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-      const end = new Date(now.getFullYear(), now.getMonth(), 0);
-      return { from: iso(start), to: iso(end) };
+      const thisMonth = startOfStoreMonthKey();
+      const [y, m] = thisMonth.split('-').map(Number);
+      const prevMonth = m === 1 ? `${y - 1}-12-01` : `${y}-${String(m - 1).padStart(2, '0')}-01`;
+      const lastDay = new Date(Date.UTC(y, m - 1, 0)).getUTCDate();
+      const endKey = m === 1 ? `${y - 1}-12-${String(lastDay).padStart(2, '0')}` : `${y}-${String(m - 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+      return { from: prevMonth, to: endKey };
     }
-    if (rangeKey === 'year') return { from: iso(new Date(now.getFullYear(), 0, 1)), to: iso(now) };
+    if (rangeKey === 'year') return { from: `${storeDateKey().slice(0, 4)}-01-01`, to: storeDateKey() };
     return { from, to };
   }, [rangeKey, from, to]);
 
@@ -120,14 +120,14 @@ export function AccountsPanel({
   const [adjKind, setAdjKind] = useState<AdjustmentKind>('advance');
   const [adjAmount, setAdjAmount] = useState('');
   const [adjReason, setAdjReason] = useState('');
-  const [adjDate, setAdjDate] = useState(iso(new Date()));
+  const [adjDate, setAdjDate] = useState(storeDateKey());
 
   function openAdjustment(emp: EmployeeStatement, kind: AdjustmentKind) {
     setAdjEmployee(emp);
     setAdjKind(kind);
     setAdjAmount('');
     setAdjReason('');
-    setAdjDate(iso(new Date()));
+    setAdjDate(storeDateKey());
     setError('');
     setAdjOpen(true);
   }

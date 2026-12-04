@@ -1,22 +1,19 @@
 import { requirePermission } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
 import { AccountsPanel } from '@/components/AccountsPanel';
+import { startOfStoreMonthKey, storeDateKey } from '@/lib/format';
 import type { AccountRow, AccountsSummary, EmployeeStatement, PayrollPaymentRow } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
 export const metadata = { title: 'الحسابات — لوما' };
 
-function iso(date: Date) {
-  return date.toISOString().slice(0, 10);
-}
-
 export default async function AccountsPage() {
   await requirePermission('accounts');
 
-  const now = new Date();
-  const from = iso(new Date(now.getFullYear(), now.getMonth(), 1));
-  const to = iso(now);
+  // حدود الشهر بتوقيت القاهرة — السيرفر يعمل بـ UTC فنتجنب toISOString
+  const from = startOfStoreMonthKey();
+  const to = storeDateKey();
 
   const [sumRes, accRes, stRes, payRes] = await Promise.all([
     supabaseServer.rpc('rpc_accounts_summary', { p_from: from, p_to: to }),

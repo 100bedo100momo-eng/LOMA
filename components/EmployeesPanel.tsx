@@ -15,7 +15,17 @@ import {
 } from '@/lib/actions';
 import { ActionError } from '@/lib/errors';
 import { AttendanceClock } from '@/components/AttendanceClock';
-import { formatDate, formatHours, formatMoney, formatTime, formatWeekday } from '@/lib/format';
+import {
+  formatDate,
+  formatHours,
+  formatMoney,
+  formatTime,
+  formatWeekday,
+  shiftStoreDateKey,
+  startOfStoreMonthKey,
+  storeDateKey,
+  storeWeekday,
+} from '@/lib/format';
 import type {
   AttendanceLogRow,
   AttendanceSummaryRow,
@@ -48,23 +58,15 @@ const STATUS_CLASS: Record<string, string> = {
   late: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300',
 };
 
-function iso(date: Date) {
-  return date.toISOString().slice(0, 10);
-}
-
 function rangeFor(key: RangeKey, from: string, to: string) {
-  const now = new Date();
   if (key === 'week') {
-    const day = now.getDay(); // 0 = الأحد
-    const diffToSaturday = (day + 1) % 7; // بداية الأسبوع السبت
-    const start = new Date(now);
-    start.setDate(now.getDate() - diffToSaturday);
-    return { from: iso(start), to: iso(now) };
+    // بداية الأسبوع السبت — نحسبها من تقويم القاهرة، ولا نعتمد على ساعة المتصفح
+    const today = storeDateKey();
+    const diffToSaturday = (storeWeekday() + 1) % 7; // 0 = الأحد
+    const start = shiftStoreDateKey(today, -diffToSaturday);
+    return { from: start, to: today };
   }
-  if (key === 'month') {
-    const start = new Date(now.getFullYear(), now.getMonth(), 1);
-    return { from: iso(start), to: iso(now) };
-  }
+  if (key === 'month') return { from: startOfStoreMonthKey(), to: storeDateKey() };
   return { from, to };
 }
 
@@ -84,8 +86,8 @@ export function EmployeesPanel({
   const [notice, setNotice] = useState('');
 
   const [rangeKey, setRangeKey] = useState<RangeKey>('month');
-  const [from, setFrom] = useState(iso(new Date(new Date().getFullYear(), new Date().getMonth(), 1)));
-  const [to, setTo] = useState(iso(new Date()));
+  const [from, setFrom] = useState(startOfStoreMonthKey());
+  const [to, setTo] = useState(storeDateKey());
 
   const [summary, setSummary] = useState<AttendanceSummaryRow[]>([]);
   const [payroll, setPayroll] = useState<PayrollRow[]>([]);
@@ -97,7 +99,7 @@ export function EmployeesPanel({
   /** مودال التسريح (المالك) */
   const [terminating, setTerminating] = useState<Employee | null>(null);
   const [termReason, setTermReason] = useState('');
-  const [termDate, setTermDate] = useState(iso(new Date()));
+  const [termDate, setTermDate] = useState(storeDateKey());
   /** يتحرك كل ٣٠ ثانية حتى تظهر الساعات الجارية والتوقيت على الأزرار */
   const [now, setNow] = useState(() => Date.now());
 
@@ -115,7 +117,7 @@ export function EmployeesPanel({
     national_id: '',
     address: '',
     birth_date: '',
-    hire_date: iso(new Date()),
+    hire_date: storeDateKey(),
     salary_type: 'monthly',
     salary_amount: '',
     work_hours_per_day: '8',
@@ -164,7 +166,7 @@ export function EmployeesPanel({
       national_id: '',
       address: '',
       birth_date: '',
-      hire_date: iso(new Date()),
+      hire_date: storeDateKey(),
       salary_type: 'monthly',
       salary_amount: '',
       work_hours_per_day: '8',
@@ -186,7 +188,7 @@ export function EmployeesPanel({
       national_id: emp.national_id ?? '',
       address: emp.address ?? '',
       birth_date: emp.birth_date ?? '',
-      hire_date: emp.hire_date ?? iso(new Date()),
+      hire_date: emp.hire_date ?? storeDateKey(),
       salary_type: emp.salary_type,
       salary_amount: String(emp.salary_amount ?? ''),
       work_hours_per_day: String(emp.work_hours_per_day ?? 8),
@@ -258,7 +260,7 @@ export function EmployeesPanel({
       try {
         await attendanceMarkAction({
           employee_id: emp.id,
-          work_date: iso(new Date()),
+          work_date: storeDateKey(),
           status,
         });
         setNotice(
@@ -553,7 +555,7 @@ export function EmployeesPanel({
                           onClick={() => {
                             setTerminating(emp);
                             setTermReason('');
-                            setTermDate(iso(new Date()));
+                            setTermDate(storeDateKey());
                           }}
                           disabled={pending}
                         >
