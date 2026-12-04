@@ -4,7 +4,7 @@ import { requirePermission } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
 import { EmployeeMediaUploader } from '@/components/EmployeeMediaUploader';
 import { EmployeeAdmin } from '@/components/EmployeeAdmin';
-import { formatDate, formatDateTime, formatHours, formatMoney, formatTime } from '@/lib/format';
+import { formatDate, formatDateTime, formatHours, formatMoney, formatTime, startOfStoreMonthKey, storeDateKey } from '@/lib/format';
 import type {
   AttendanceSessionRow,
   AttendanceSummaryRow,
@@ -59,8 +59,9 @@ export default async function EmployeeProfilePage({ params }: { params: Promise<
   if (!employeeRow) notFound();
   const employee = employeeRow as Employee;
 
-  const monthFrom = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10);
-  const monthTo = new Date().toISOString().slice(0, 10);
+  // حدود الشهر بتوقيت القاهرة — لا toISOString (UTC)
+  const monthFrom = startOfStoreMonthKey();
+  const monthTo = storeDateKey();
 
   const [
     { data: history },
@@ -80,8 +81,8 @@ export default async function EmployeeProfilePage({ params }: { params: Promise<
       .order('work_date', { ascending: false })
       .limit(30),
     supabaseServer.rpc('rpc_attendance_summary', {
-      p_from: new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10),
-      p_to: new Date().toISOString().slice(0, 10),
+      p_from: startOfStoreMonthKey(),
+      p_to: storeDateKey(),
     }),
     supabaseServer.rpc('rpc_employee_statement', { p_employee_id: id }),
     employee.id_card_url

@@ -17,7 +17,16 @@ import {
   saveEmployeeAdjustmentAction,
 } from '@/lib/actions';
 import { ActionError } from '@/lib/errors';
-import { formatDate, formatDateTime, formatHours, formatMoney, formatTime } from '@/lib/format';
+import {
+  formatDate,
+  formatDateTime,
+  formatHours,
+  formatMoney,
+  formatTime,
+  fromStoreWallClock,
+  storeDateKey,
+  storeWallClockParts,
+} from '@/lib/format';
 import type {
   AttendanceSessionRow,
   Employee,
@@ -29,19 +38,23 @@ import type {
 
 const SALARY_LABEL: Record<string, string> = { monthly: 'شهري', daily: 'يومي', hourly: 'بالساعة' };
 
-/** لتحويل قيمة datetime-local إلى ISO بتوقيت القاهرة */
+/**
+ * تحويل قيمة datetime-local (ساعة الحائط بالقاهرة) إلى لحظة ISO حقيقية.
+ * لا نستعمل new Date(local) لأنها تفسّرها بتوقيت المتصفح، فينزاح التسجيل
+ * إن كان جهاز المستخدم على توقيت آخر.
+ */
 function toIso(local: string) {
   if (!local) return null;
-  const d = new Date(local);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  const d = fromStoreWallClock(local);
+  return d ? d.toISOString() : null;
 }
 
 function toLocalInput(iso: string | null) {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const p = storeWallClockParts(d);
+  return p ? `${p.date}T${p.time}` : '';
 }
 
 /**
@@ -91,7 +104,7 @@ export function EmployeeAdmin({
 
   const [termOpen, setTermOpen] = useState(false);
   const [termReason, setTermReason] = useState('');
-  const [termDate, setTermDate] = useState(new Date().toISOString().slice(0, 10));
+  const [termDate, setTermDate] = useState(storeDateKey());
 
   const [sessionOpen, setSessionOpen] = useState(false);
   const [editingSession, setEditingSession] = useState<AttendanceSessionRow | null>(null);

@@ -1,7 +1,7 @@
 import { requireRole } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
 import { StatCard } from '@/components/ui';
-import { formatDate, formatMoney, formatNumber } from '@/lib/format';
+import { formatDate, formatMoney, formatNumber, formatTime } from '@/lib/format';
 
 export default async function DashboardPage() {
   await requireRole(['owner']);
@@ -156,7 +156,7 @@ export default async function DashboardPage() {
                   <tr key={s.id} className="border-b border-olive-100 dark:border-olive-900/50">
                     <td className="py-2 pr-3 font-semibold">{s.invoice_no}</td>
                     <td className="py-2 pr-3 text-olive-500">
-                      {new Date(s.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}
+                      {formatTime(s.created_at)}
                     </td>
                     <td className="py-2 pr-3">{sellerName(s.seller_id)}</td>
                     <td className="py-2 pr-3 text-olive-500">{s.payment_method}</td>

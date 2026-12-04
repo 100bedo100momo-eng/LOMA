@@ -1,6 +1,7 @@
 import { requirePermission } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabase/server';
 import { shiftLabel } from '@/lib/shifts';
+import { startOfStoreMonthKey, storeDateKey } from '@/lib/format';
 import { ExpensesPanel, type ExpenseRowView } from '@/components/ExpensesPanel';
 import type { ExpenseCategoryRow } from '@/lib/types';
 
@@ -11,7 +12,7 @@ export default async function ExpensesPage() {
   const profile = await requirePermission('expenses');
   const isOwner = profile.role === 'owner';
 
-  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString();
+  const monthKey = startOfStoreMonthKey();
 
   const [expensesRes, categoriesRes, accountsRes, sellersRes, shiftsRes] = await Promise.all([
     supabaseServer
@@ -61,7 +62,7 @@ export default async function ExpensesPage() {
   }));
 
   const monthTotal = rows
-    .filter((r) => new Date(r.created_at).toISOString() >= monthStart)
+    .filter((r) => storeDateKey(r.created_at) >= monthKey)
     .reduce((sum, r) => sum + r.amount, 0);
 
   const accountOptions = accounts.length

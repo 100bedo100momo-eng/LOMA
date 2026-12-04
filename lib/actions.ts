@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { getProfile } from './auth';
 import { supabaseServer } from './supabase/server';
 import { supabaseAdmin } from './supabase/admin';
+import { storeDateKey } from './format';
 import { createClient } from '@supabase/supabase-js';
 import {
   createSaleSchema,
@@ -1281,7 +1282,7 @@ export async function terminateEmployeeAction(input: unknown) {
   const { data, error } = await supabaseServer.rpc('rpc_employee_terminate', {
     p_employee_id: parsed.employee_id,
     p_reason: parsed.reason,
-    p_date: parsed.date ?? new Date().toISOString().slice(0, 10),
+    p_date: parsed.date ?? storeDateKey(),
   });
   if (error) throw new ActionError(error.message || 'فشل تسريح الموظف');
 
@@ -1300,7 +1301,7 @@ export async function rehireEmployeeAction(input: unknown) {
 
   const { data, error } = await supabaseServer.rpc('rpc_employee_rehire', {
     p_employee_id: parsed.employee_id,
-    p_date: parsed.date ?? new Date().toISOString().slice(0, 10),
+    p_date: parsed.date ?? storeDateKey(),
   });
   if (error) throw new ActionError(error.message || 'فشل إعادة التعيين');
 
