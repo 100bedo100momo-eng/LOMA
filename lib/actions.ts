@@ -50,6 +50,12 @@ import {
   expenseCategorySchema,
   compositeSchema,
   supplierSchema,
+  accountSaveSchema,
+  accountArchiveSchema,
+  quickPicksSchema,
+  publicOrderSettingsSchema,
+  publicCatalogSetSchema,
+  publicOrderStatusSchema,
 } from './validation';
 import { roundMoney, roundWeight } from './format';
 import { shiftLabel, shiftPeriod, shiftPeriodFromHour } from './shifts';
@@ -1459,4 +1465,139 @@ export async function saveSupplierAction(input: unknown) {
   revalidatePath('/suppliers');
   revalidatePath('/purchases');
   return { ok: true, id: data.id as string };
+}
+
+// ===========================================================================
+// شجرة الحسابات — كل التعديلات للمالك فقط (0027)
+// ===========================================================================
+
+/** إنشاء أو تعديل حساب في شجرة الحسابات (المالك) — تغيير الكود ينقل القيود */
+export async function saveAccountAction(input: unknown) {
+  const parsed = accountSaveSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_account_save', {
+    p_code: parsed.code,
+    p_name: parsed.name,
+    p_kind: parsed.kind,
+    p_nature: parsed.nature,
+    p_parent_code: parsed.parent_code ?? null,
+    p_sort_order: parsed.sort_order ?? null,
+    p_active: parsed.active ?? true,
+    p_old_code: parsed.old_code ?? null,
+  });
+  if (error) throw new ActionError(error.message || 'فشل حفظ الحساب');
+
+  await audit(userId, name, parsed.old_code ? 'account_update' : 'account_create', 'accounts', null, {
+    code: parsed.code,
+    old_code: parsed.old_code ?? null,
+    name: parsed.name,
+    kind: parsed.kind,
+  });
+  revalidatePath('/accounts');
+  revalidatePath('/expenses');
+  return firstRow(data);
+}
+
+/** أرشفة/إعادة تنشيط حساب (المالك) — لا حذف نهائي إطلاقاً */
+export async function archiveAccountAction(input: unknown) {
+  const parsed = accountArchiveSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_account_archive', {
+    p_code: parsed.code,
+    p_active: parsed.active,
+  });
+  if (error) throw new ActionError(error.message || 'فشل تغيير حالة الحساب');
+
+  await audit(userId, name, parsed.active ? 'account_activate' : 'account_archive', 'accounts', null, {
+    code: parsed.code,
+  });
+  revalidatePath('/accounts');
+  revalidatePath('/expenses');
+  return firstRow(data);
+}
+
+/** حفظ الاختيارات السريعة لصنف في الكاشير (المالك) */
+export async function saveQuickPicksAction(input: unknown) {
+  const parsed = quickPicksSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const labels = parsed.quick_picks.map((_, i) => parsed.quick_labels[i] ?? null);
+
+  const { data, error } = await supabaseServer.rpc('rpc_product_quick_picks_save', {
+    p_product_id: parsed.product_id,
+    p_quick_picks: parsed.quick_picks.length ? parsed.quick_picks : null,
+    p_quick_labels: labels.some(Boolean) ? labels : null,
+  });
+  if (error) throw new ActionError(error.message || 'فشل حفظ الاختيار السريع');
+
+  await audit(userId, name, 'product_quick_picks', 'products', parsed.product_id, {
+    quick_picks: parsed.quick_picks,
+  });
+  revalidatePath('/cashier');
+  revalidatePath('/products');
+  revalidatePath('/orders/public');
+  return firstRow(data);
+}
+
+// ===========================================================================
+// الطلبات الخارجية — إعدادات وكتالوج ومتابعة (0027)
+// ===========================================================================
+
+/** حفظ إعدادات السايت العام للطلبات الخارجية (المالك) */
+export async function savePublicOrderSettingsAction(input: unknown) {
+  const parsed = publicOrderSettingsSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_public_order_settings_save', {
+    p_payload: parsed,
+  });
+  if (error) throw new ActionError(error.message || 'فشل حفظ الإعدادات');
+
+  await audit(userId, name, 'public_order_settings', 'public_order_settings', null, parsed);
+  revalidatePath('/orders/public');
+  revalidatePath('/orders');
+  return firstRow(data);
+}
+
+/** إظهار/إخفاء أو ترتيب صنف في السايت العام (المالك) */
+export async function setPublicCatalogAction(input: unknown) {
+  const parsed = publicCatalogSetSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_public_catalog_set', {
+    p_product_id: parsed.product_id,
+    p_visible: parsed.visible,
+    p_sort_order: parsed.sort_order,
+    p_unit_label: parsed.unit_label ?? null,
+  });
+  if (error) throw new ActionError(error.message || 'فشل تعديل الكتالوج');
+
+  await audit(userId, name, 'public_catalog_set', 'public_order_catalog', parsed.product_id, {
+    visible: parsed.visible,
+    sort_order: parsed.sort_order,
+  });
+  revalidatePath('/orders/public');
+  revalidatePath('/order');
+  return firstRow(data);
+}
+
+/** تغيير حالة طلب خارجي + ملاحظة للمالك */
+export async function setPublicOrderStatusAction(input: unknown) {
+  const parsed = publicOrderStatusSchema.parse(input);
+  const { userId, name } = await checkPermission(['orders']);
+
+  const { data, error } = await supabaseServer.rpc('rpc_public_order_status', {
+    p_id: parsed.id,
+    p_status: parsed.status,
+    p_owner_note: parsed.owner_note ?? null,
+  });
+  if (error) throw new ActionError(error.message || 'فشل تحديث حالة الطلب');
+
+  await audit(userId, name, 'public_order_status', 'public_orders', parsed.id, {
+    status: parsed.status,
+  });
+  revalidatePath('/orders/public');
+  return firstRow(data);
 }

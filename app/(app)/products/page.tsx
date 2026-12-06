@@ -7,6 +7,7 @@ import {
   deleteProductAction,
   createProductAction,
   updateProductAction,
+  saveQuickPicksAction,
 } from '@/lib/actions';
 import { ActionError } from '@/lib/errors';
 import { Modal, Notice, ProductImage, SubmitButton } from '@/components/ui';
@@ -20,12 +21,16 @@ export default function ProductsPage() {
   const [success, setSuccess] = useState('');
   const [editing, setEditing] = useState<Product | null>(null);
   const [creating, setCreating] = useState(false);
+  /** الصنف المفتوح لضبط اختياراته السريعة في الكاشير (0027) */
+  const [picking, setPicking] = useState<Product | null>(null);
+  const [quickValues, setQuickValues] = useState<{ qty: string; label: string }[]>([]);
+  const [quickBusy, setQuickBusy] = useState(false);
 
   const load = useCallback(async () => {
     const [p, u] = await Promise.all([
       supabase
         .from('products')
-        .select('id, name, description, unit, price_sell, price_cost, stock, min_order, image_url, image_alt, archived, archived_at')
+        .select('id, name, description, unit, price_sell, price_cost, stock, min_order, image_url, image_alt, archived, archived_at, quick_picks, quick_labels')
         .is('deleted_at', null)
         .order('name', { ascending: true }),
       supabase.from('purchase_units').select('id, name, ratio'),
@@ -69,6 +74,45 @@ export default function ProductsPage() {
       load();
     } catch (e) {
       setError(e instanceof ActionError ? e.message : 'فشل الأرشفة');
+    }
+  };
+
+  /** يفتح نافذة ضبط الاختيار السريع بقيم الصنف الحالية (أو الافتراضي) */
+  const openQuick = (p: Product) => {
+    const qty = (p.quick_picks ?? []).map((q) => String(q));
+    const labels = (p.quick_labels ?? []).map((l) => l ?? '');
+    const base = qty.length
+      ? qty.map((q, i) => ({ qty: q, label: labels[i] ?? '' }))
+      : p.unit === 'piece'
+        ? [{ qty: '1', label: 'عبوة' }, { qty: '2', label: 'عبوتين' }, { qty: '3', label: '' }, { qty: '6', label: '' }]
+        : [{ qty: '0.5', label: 'نص كيلو' }, { qty: '1', label: 'كيلو' }, { qty: '2', label: '' }, { qty: '5', label: '' }];
+    setQuickValues(base);
+    setPicking(p);
+    setError('');
+  };
+
+  const saveQuick = async () => {
+    if (!picking) return;
+    const rows = quickValues.filter((r) => r.qty.trim() !== '' && Number(r.qty) > 0);
+    setQuickBusy(true);
+    setError('');
+    try {
+      await saveQuickPicksAction({
+        product_id: picking.id,
+        quick_picks: rows.map((r) => Number(r.qty)),
+        quick_labels: rows.map((r) => r.label.trim()),
+      });
+      setSuccess(
+        rows.length
+          ? `تم ضبط ${rows.length} اختيار سريع لـ«${picking.name}»`
+          : `تم رجوع «${picking.name}» للاختيارات الافتراضية`
+      );
+      setPicking(null);
+      await load();
+    } catch (e) {
+      setError(e instanceof ActionError ? e.message : (e as Error).message || 'فشل حفظ الاختيار السريع');
+    } finally {
+      setQuickBusy(false);
     }
   };
 
@@ -153,6 +197,14 @@ export default function ProductsPage() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => openQuick(p)}
+                    title="اختيار سريع في الكاشير — يظهر بمجرد مرور الماوس"
+                    className="w-full rounded-xl border border-olive-200 bg-white !py-1.5 text-xs font-bold text-olive-700 transition hover:bg-olive-50 dark:border-olive-800 dark:bg-olive-950/40 dark:text-olive-200"
+                  >
+                    ⚡ سريع
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => archive(p)}
                     className="btn-danger w-full !py-1.5 text-xs"
                     disabled={p.archived}
@@ -192,6 +244,91 @@ export default function ProductsPage() {
           }}
         />
       )}
+
+      {/* ===== الاختيار السريع للكاشير (0027) ===== */}
+      <Modal
+        open={Boolean(picking)}
+        onClose={() => setPicking(null)}
+        title={picking ? `الاختيار السريع — ${picking.name}` : 'الاختيار السريع'}
+      >
+        <div className="flex flex-col gap-3">
+          <p className="rounded-xl bg-olive-50 p-2.5 text-[11px] leading-relaxed text-olive-600 dark:bg-olive-900/30 dark:text-olive-300">
+            دي الكميات اللي هتظهر كأزرار جاهزة أول ما الماوس ييجي على الصنف في الكاشير — ضغطة واحدة تضيفه
+            للفاتورة. سيبها فاضية كلها لترجع للافتراضي ({picking?.unit === 'piece' ? '١ / ٢ / ٣ / ٦ قطع' : 'نص / ١ / ٢ / ٥ كيلو'}).
+            {' '}الكمية بوحدة الصنف: {picking?.unit === 'piece' ? 'قطعة' : 'كيلو'}.
+          </p>
+
+          {quickValues.map((row, i) => (
+            <div key={i} className="grid grid-cols-12 items-end gap-2">
+              <div className="col-span-4">
+                <label className="label text-[11px]">{picking?.unit === 'piece' ? 'عدد القطع' : 'الكيلو'}</label>
+                <input
+                  className="input tabular-nums"
+                  dir="ltr"
+                  inputMode="decimal"
+                  value={row.qty}
+                  onChange={(e) =>
+                    setQuickValues((prev) => prev.map((r, idx) => (idx === i ? { ...r, qty: e.target.value } : r)))
+                  }
+                  placeholder="0"
+                />
+              </div>
+              <div className="col-span-7">
+                <label className="label text-[11px]">التسمية على الزرار (اختياري)</label>
+                <input
+                  className="input"
+                  value={row.label}
+                  onChange={(e) =>
+                    setQuickValues((prev) => prev.map((r, idx) => (idx === i ? { ...r, label: e.target.value } : r)))
+                  }
+                  placeholder="مثال: عبوة / ٢ كيلو"
+                />
+              </div>
+              <div className="col-span-1">
+                <button
+                  type="button"
+                  className="w-full rounded-lg bg-red-50 py-2 text-[11px] font-bold text-red-600 dark:bg-red-900/30 dark:text-red-300"
+                  onClick={() => setQuickValues((prev) => prev.filter((_, idx) => idx !== i))}
+                  disabled={quickValues.length <= 1}
+                  title="حذف الاختيار"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+          ))}
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              className="btn-ghost !px-2 !py-1 text-xs"
+              onClick={() => setQuickValues((prev) => [...prev, { qty: '', label: '' }].slice(0, 6))}
+              disabled={quickValues.length >= 6}
+            >
+              + اختيار آخر (٦ كحد أقصى)
+            </button>
+            {picking && (picking.quick_picks?.length ?? 0) > 0 && (
+              <button
+                type="button"
+                className="text-[11px] font-bold text-red-500 hover:underline"
+                onClick={() => setQuickValues([{ qty: '', label: '' }])}
+              >
+                رجوع للافتراضي
+              </button>
+            )}
+          </div>
+
+          {error && <Notice type="error">{error}</Notice>}
+
+          <div className="flex justify-end gap-2 border-t border-olive-200 pt-3 dark:border-olive-800">
+            <button type="button" className="btn-secondary" onClick={() => setPicking(null)}>
+              إلغاء
+            </button>
+            <button type="button" className="btn-primary" disabled={quickBusy} onClick={saveQuick}>
+              {quickBusy ? 'جارٍ الحفظ…' : 'حفظ الاختيارات'}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

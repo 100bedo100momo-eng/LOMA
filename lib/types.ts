@@ -20,6 +20,10 @@ export interface PosProduct {
   min_order: number;
   image_url: string | null;
   barcode: string | null;
+  /** اختيار سريع يظهر عند مرور الماوس (0027) — بوحدة الصنف */
+  quick_picks: number[] | null;
+  quick_labels: string[] | null;
+  category: string | null;
 }
 
 export interface InventoryProduct {
@@ -103,6 +107,9 @@ export interface Product {
   description: string | null;
   archived: boolean;
   deleted_at: string | null;
+  /** اختيار سريع في الكاشير (0027) — بوحدة الصنف */
+  quick_picks?: number[] | null;
+  quick_labels?: string[] | null;
 }
 
 export interface Supplier {
@@ -638,6 +645,90 @@ export interface AccountRow {
   debit: number;
   credit: number;
   balance: number;
+  /** من rpc_accounts_admin (0027) — غير متاحة في rpc_accounts_overview */
+  active?: boolean;
+  is_system?: boolean;
+  ledger_count?: number;
+  category_count?: number;
+  child_count?: number;
+  /** صحيح إذا كان الكود مرتبطاً بمحرّك القيود ولا يجوز تغييره */
+  code_locked?: boolean;
+}
+
+/* ===== الطلبات الخارجية العامة (0027) ===== */
+export type PublicOrderStatus = 'new' | 'confirmed' | 'ready' | 'delivered' | 'cancelled';
+export type DeliveryMethod = 'delivery' | 'pickup';
+
+export interface PublicOrderSettings {
+  enabled: boolean;
+  shop_name: string;
+  headline: string;
+  subheadline: string | null;
+  phone: string | null;
+  whatsapp: string | null;
+  address: string | null;
+  notes: string | null;
+  min_order: number;
+  show_prices: boolean;
+  allow_delivery: boolean;
+  allow_pickup: boolean;
+  delivery_note: string | null;
+}
+
+export interface PublicCatalogItem {
+  product_id: string;
+  name: string;
+  category: string | null;
+  unit: 'kg' | 'piece';
+  price: number;
+  image_url: string | null;
+  unit_label: string;
+  min_order: number;
+  in_stock: boolean;
+  quick_picks: number[] | null;
+  quick_labels: string[] | null;
+  sort_order: number;
+}
+
+export interface PublicCatalogAdminRow {
+  product_id: string;
+  name: string;
+  category: string | null;
+  unit: 'kg' | 'piece';
+  price: number;
+  visible: boolean;
+  sort_order: number;
+  unit_label: string | null;
+  archived: boolean;
+  /** اختيارات سريعة للكاشير (0027) — تُدار من نفس الشاشة */
+  quick_picks: number[] | null;
+  quick_labels: string[] | null;
+}
+
+export interface PublicOrderLine {
+  product_name: string;
+  unit: string;
+  quantity: number;
+  unit_price: number;
+  amount: number;
+}
+
+export interface PublicOrderRow {
+  id: string;
+  public_no: string;
+  customer_name: string;
+  phone: string;
+  area: string | null;
+  address: string | null;
+  delivery_method: DeliveryMethod;
+  preferred_time: string | null;
+  note: string | null;
+  total: number;
+  items_count: number;
+  status: PublicOrderStatus;
+  owner_note: string | null;
+  created_at: string;
+  items: PublicOrderLine[];
 }
 
 export interface AccountsSummary {
