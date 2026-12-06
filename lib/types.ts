@@ -742,3 +742,58 @@ export const SALE_STATUS_LABEL: Record<string, string> = {
   returned: 'مرتجع',
   voided: 'ملغاة',
 };
+
+/* ============================================================================
+ * تقرير الساعات لفترة زمنية (0025)
+ * ==========================================================================*/
+
+/** ساعات موظف واحد داخل الفترة */
+export interface HoursReportEmployee {
+  employee_id: string;
+  full_name: string;
+  job_title: string | null;
+  hours: number;
+  sessions: number;
+  open_sessions: number;
+  first_in: string | null;
+  last_out: string | null;
+}
+
+/** ساعات يوم واحد (كل الموظفين أو موظف مختار) */
+export interface HoursReportDay {
+  day: string;
+  hours: number;
+}
+
+/** ساعات يوم لموظف واحد — للتفصيل المتقاطع */
+export interface HoursReportDayEmployee extends HoursReportDay {
+  employee_id: string;
+  full_name: string;
+}
+
+/** نتيجة rpc_hours_report الكاملة */
+export interface HoursReport {
+  from: string;
+  to: string;
+  total_hours: number;
+  sessions_count: number;
+  open_sessions: number;
+  total_days: number;
+  tz: string;
+  employees: HoursReportEmployee[];
+  daily: HoursReportDay[];
+  daily_by_employee: HoursReportDayEmployee[];
+}
+
+/** صف واحد من rpc_hours_sessions (سجل بسجل) */
+export interface HoursSessionRow {
+  session_id: string;
+  employee_id: string;
+  full_name: string | null;
+  check_in: string;
+  check_out: string | null;
+  hours: number;
+  is_open: boolean;
+  /** true = الجلسة بدأت قبل الفترة أو انتهت بعدها فحُسب جزء منها فقط */
+  clipped: boolean;
+}
