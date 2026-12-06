@@ -163,3 +163,30 @@ JOIN public.sales s ON s.id = le.source_id AND le.source_type = 'sale'
 WHERE le.account_code = '1130'
   AND s.payment_method IN ('wallet', 'instapay', 'card')
   AND le.debit > 0;
+
+-- ===========================================================================
+-- 14) كل راتب «مدفوع» له حركة خزنة مقابلة
+-- ===========================================================================
+SELECT
+  'paid_payroll_without_vault' AS check_name,
+  count(*) AS offenders,
+  CASE WHEN count(*) = 0 THEN 'OK' ELSE 'FAIL' END AS status
+FROM public.payroll_payments pp
+WHERE pp.status = 'paid'
+  AND COALESCE(pp.paid_amount, 0) > 0
+  AND NOT EXISTS (
+    SELECT 1 FROM public.vault_entries ve
+     WHERE ve.type = 'adjustment' AND ve.direction = 'out'
+       AND ve.note LIKE '%دفعة ' || left(pp.id::text, 8) || '%'
+  );
+
+-- ===========================================================================
+-- 15) لا رصيد سالب في الصندوق (1130) — النقد لا يكون سالباً
+-- ===========================================================================
+SELECT
+  'negative_cash_balance' AS check_name,
+  (SELECT round(SUM(debit) - SUM(credit), 2) FROM public.ledger_entries
+    WHERE account_code = '1130') AS cash_balance,
+  CASE WHEN (SELECT SUM(debit) - SUM(credit) FROM public.ledger_entries
+              WHERE account_code = '1130') >= 0
+    THEN 'OK' ELSE 'FAIL' END AS status;
