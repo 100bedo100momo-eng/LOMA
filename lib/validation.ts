@@ -464,3 +464,65 @@ export const supplierSchema = z.object({
   address: z.string().trim().max(200).optional(),
   notes: z.string().trim().max(300).optional(),
 });
+
+/* ===========================================================================
+ * شجرة الحسابات — تعديل المالك (0027)
+ * =========================================================================== */
+export const accountSaveSchema = z.object({
+  /** الكود الجديد (أو الكود الحالي عند عدم تغييره) */
+  code: z.string().trim().regex(/^[0-9]{3,6}$/, 'كود الحساب لازم أرقام من ٣ إلى ٦ خانات'),
+  name: textSchema(80),
+  kind: z.enum(['asset', 'liability', 'equity', 'revenue', 'expense', 'contra']),
+  nature: z.enum(['debit', 'credit']),
+  parent_code: z.string().trim().max(10).nullable().optional(),
+  sort_order: z.coerce.number().int().min(0).max(9999).optional(),
+  active: z.coerce.boolean().optional(),
+  /** الكود القديم — يُمرَّر عند التعديل فقط (وبدونه = إنشاء حساب جديد) */
+  old_code: z.string().trim().max(10).nullable().optional(),
+});
+
+export const accountArchiveSchema = z.object({
+  code: z.string().trim().min(3).max(10),
+  active: z.coerce.boolean().default(false),
+});
+
+/** اختيار سريع للكاشير — كميات وتسميات بنفس الترتيب (حد أقصى ٦) */
+export const quickPicksSchema = z.object({
+  product_id: z.string().uuid(),
+  quick_picks: z
+    .array(z.coerce.number().positive('الكمية لازم تكون أكبر من صفر').max(500))
+    .max(6, '٦ اختيارات كحد أقصى')
+    .default([]),
+  quick_labels: z.array(z.string().trim().max(20)).max(6).default([]),
+});
+
+/** إعدادات السايت العام للطلبات الخارجية */
+export const publicOrderSettingsSchema = z.object({
+  enabled: z.coerce.boolean().optional(),
+  shop_name: textSchema(60).optional(),
+  headline: z.string().trim().max(120).optional(),
+  subheadline: z.string().trim().max(200).nullable().optional(),
+  phone: z.string().trim().max(30).nullable().optional(),
+  whatsapp: z.string().trim().max(30).nullable().optional(),
+  address: z.string().trim().max(200).nullable().optional(),
+  notes: z.string().trim().max(600).nullable().optional(),
+  min_order: moneySchema.optional(),
+  show_prices: z.coerce.boolean().optional(),
+  allow_delivery: z.coerce.boolean().optional(),
+  allow_pickup: z.coerce.boolean().optional(),
+  delivery_note: z.string().trim().max(200).nullable().optional(),
+});
+
+/** إظهار/ترتيب صنف في كتالوج السايت العام */
+export const publicCatalogSetSchema = z.object({
+  product_id: z.string().uuid(),
+  visible: z.coerce.boolean().default(true),
+  sort_order: z.coerce.number().int().min(0).max(9999).default(0),
+  unit_label: z.string().trim().max(20).nullable().optional(),
+});
+
+export const publicOrderStatusSchema = z.object({
+  id: z.string().uuid(),
+  status: z.enum(['new', 'confirmed', 'ready', 'delivered', 'cancelled']),
+  owner_note: z.string().trim().max(300).nullable().optional(),
+});

@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Modal } from '@/components/ui';
+import { AccountsEditor } from '@/components/AccountsEditor';
 import { supabase } from '@/lib/supabase/client';
 import {
   markPayrollPaidAction,
@@ -395,6 +396,14 @@ export function AccountsPanel({
 
       {/* ===== شجرة الحسابات ===== */}
       {tab === 'chart' && (
+        <>
+        <AccountsEditor
+          onChanged={refresh}
+          onNotify={(msg) => {
+            setNotice(msg);
+            setTimeout(() => setNotice(''), 4000);
+          }}
+        />
         <div className="card overflow-x-auto p-4">
           <h2 className="mb-3 text-base font-bold text-olive-800 dark:text-olive-50">شجرة الحسابات والأرصدة</h2>
           <table className="w-full text-sm">
@@ -428,6 +437,7 @@ export function AccountsPanel({
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       {/* ===== حسابات الموظفين ===== */}

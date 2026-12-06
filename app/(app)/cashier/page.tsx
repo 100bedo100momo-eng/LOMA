@@ -57,6 +57,50 @@ const MODE_LABEL: Record<QtyMode, string> = {
   piece: 'قطعة',
 };
 
+/** الافتراضي للاختيار السريع حسب وحدة الصنف (يُستبدل بتخصيص المالك إن وجد) */
+const DEFAULT_PICKS: Record<'kg' | 'piece', { qty: number; label: string }[]> = {
+  kg: [
+    { qty: 0.5, label: 'نص كيلو' },
+    { qty: 1, label: 'كيلو' },
+    { qty: 2, label: '٢ كيلو' },
+    { qty: 5, label: '٥ كيلو' },
+  ],
+  piece: [
+    { qty: 1, label: '١ قطعة' },
+    { qty: 2, label: '٢ قطعة' },
+    { qty: 3, label: '٣ قطع' },
+    { qty: 6, label: '٦ قطع' },
+  ],
+};
+
+/** أرقام عربية مختصرة للعرض */
+const AR_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+function arabicNum(value: number): string {
+  const text = String(value);
+  return text.replace(/[0-9]/g, (d) => AR_DIGITS[Number(d)]).replace('.', '٫');
+}
+
+/** اختيارات الصنف السريعة: تخصيص المالك أولاً، وإلا الافتراضي حسب الوحدة */
+function quickPicksFor(product: PosProduct): { qty: number; label: string }[] {
+  const custom = (product.quick_picks ?? []).filter((q) => Number(q) > 0);
+  if (custom.length > 0) {
+    return custom.slice(0, 6).map((qty, i) => {
+      const n = Number(qty);
+      const label = product.quick_labels?.[i]?.trim();
+      return {
+        qty: n,
+        label:
+          label && label.length > 0
+            ? label
+            : product.unit === 'kg'
+              ? `${arabicNum(n)} كيلو`
+              : `${arabicNum(n)} قطعة`,
+      };
+    });
+  }
+  return DEFAULT_PICKS[product.unit === 'piece' ? 'piece' : 'kg'];
+}
+
 /**
  * الكاشير خطوة بخطوة:
  *  ١) كل المنتجات → اختيار صنف
@@ -203,6 +247,58 @@ export default function CashierPage() {
     setQtyValue(product.unit === 'piece' ? '1' : '1');
     setError('');
     setStep('qty');
+  };
+
+  /**
+   * إضافة صنف للفاتورة فوراً بكمية جاهزة (نقرة واحدة من الاختيار السريع).
+   * الكمية بوحدة الصنف: كجم للوزني أو عدد القطع — بنفس قواعد «إضافة» العادية.
+   */
+  const quickAdd = (product: PosProduct, qty: number) => {
+    if (Number(product.stock) <= 0) {
+      setError(`«${product.name}» نفدت كميته`);
+      return;
+    }
+    const price = Number(product.price_sell) || 0;
+    const quantity = roundWeight(Math.max(qty, 0));
+    if (quantity <= 0) return;
+    if (quantity > Number(product.stock)) {
+      setError(
+        `المطلوب أكبر من المخزون المتاح من «${product.name}» (${product.unit === 'kg' ? formatWeight(product.stock) : `${product.stock} قطعة`})`
+      );
+      return;
+    }
+    const mode: QtyMode = product.unit === 'piece' ? 'piece' : 'kg';
+    const label = product.unit === 'piece' ? `${quantity} قطعة` : formatWeight(quantity);
+
+    setCart((prev) => {
+      const same = prev.find((l) => l.product.id === product.id && !l.amountMode);
+      if (same) {
+        return prev.map((l) =>
+          l.key === same.key
+            ? {
+                ...l,
+                quantity: roundWeight(l.quantity + quantity),
+                label: formatWeight(roundWeight(l.quantity + quantity)),
+              }
+            : l
+        );
+      }
+      return [
+        ...prev,
+        {
+          key: `${product.id}-qty-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          product,
+          quantity,
+          amountMode: false,
+          mode,
+          label,
+        },
+      ];
+    });
+
+    setError('');
+    setSuccess(`+ «${product.name}» — ${label} (${formatMoney(roundMoney(quantity * price))})`);
+    setTimeout(() => setSuccess(''), 2500);
   };
 
   const qtyNumber = Number(qtyValue) || 0;
@@ -688,12 +784,15 @@ export default function CashierPage() {
                   const outOfStock = Number(p.stock) <= 0;
                   const unitLabel = p.unit === 'kg' ? 'كجم' : 'قطعة';
                   return (
-                    <button
+                    <div
                       key={p.id}
+                      className="group/card relative card flex flex-col overflow-hidden p-0 text-right transition hover:-translate-y-0.5 hover:border-olive-300 hover:shadow-md focus-within:ring-2 focus-within:ring-olive-500 dark:hover:border-olive-700"
+                    >
+                    <button
                       type="button"
                       onClick={() => pickProduct(p)}
                       aria-label={`${p.name} — ${formatMoney(p.price_sell)} / ${unitLabel}`}
-                      className="card group flex flex-col overflow-hidden p-0 text-right transition hover:-translate-y-0.5 hover:border-olive-300 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-olive-500 dark:hover:border-olive-700"
+                      className="flex flex-1 flex-col text-right focus:outline-none"
                     >
                       <div className="relative">
                         <ProductImage
@@ -726,6 +825,46 @@ export default function CashierPage() {
                         </p>
                       </div>
                     </button>
+
+                    {/*
+                      الاختيار السريع: يظهر بمجرد مرور الماوس على البطاقة (أو التركيز
+                      بالكيبورد، أو اللمس على الموبايل) — نقرة واحدة تضيف الصنف للفاتورة.
+                    */}
+                    {!outOfStock && (
+                      <div
+                        className="pointer-events-none absolute inset-x-0 bottom-0 z-10 translate-y-2 rounded-b-2xl border-t border-olive-200 bg-white/95 p-1.5 opacity-0 shadow-[0_-6px_16px_rgba(0,0,0,0.08)] backdrop-blur transition-all duration-150 group-hover/card:pointer-events-auto group-hover/card:translate-y-0 group-hover/card:opacity-100 group-focus-within/card:pointer-events-auto group-focus-within/card:translate-y-0 group-focus-within/card:opacity-100 dark:border-olive-800 dark:bg-olive-950/95"
+                        onMouseDown={(e) => e.preventDefault()}
+                      >
+                        <p className="mb-1 px-1 text-[9px] font-bold text-olive-400">اختيار سريع — ضغطة واحدة</p>
+                        <div className="grid grid-cols-2 gap-1">
+                          {quickPicksFor(p).map((q) => (
+                            <button
+                              key={`${p.id}-${q.qty}`}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                quickAdd(p, q.qty);
+                              }}
+                              title={`${q.label} — ${formatMoney(roundMoney(q.qty * Number(p.price_sell)))}`}
+                              className="rounded-lg bg-olive-100 px-1.5 py-1 text-[11px] font-bold text-olive-700 transition hover:bg-olive-600 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-olive-500 dark:bg-olive-900/60 dark:text-olive-100 dark:hover:bg-olive-500"
+                            >
+                              {q.label}
+                            </button>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            pickProduct(p);
+                          }}
+                          className="mt-1 w-full rounded-lg py-1 text-[10px] font-semibold text-olive-500 hover:text-olive-700 dark:text-olive-400"
+                        >
+                          كمية مخصّصة…
+                        </button>
+                      </div>
+                    )}
+                    </div>
                   );
                 })}
               </div>
