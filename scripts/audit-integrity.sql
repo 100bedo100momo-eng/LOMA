@@ -114,3 +114,52 @@ SELECT
   value AS "القيمة"
 FROM checks
 ORDER BY ok, check_name;
+
+-- ===========================================================================
+-- 11) تطابق الخزنة النقدية مع حساب الصندوق 1130 في الدفتر
+-- ===========================================================================
+-- الفرق المسموح: 0.05 جنيه (تقريب). أي فرق أكبر = نقد مسجَّل في أحدهما
+-- وغائب عن الآخر — إما مرتجع بلا حركة خزنة، أو بيع إلكتروني مقيَّد في
+-- الصندوق، أو إلغاء لم يُعكس.
+SELECT
+  'vault_vs_cash_ledger' AS check_name,
+  public.loma_vault_cash_balance(NULL) AS vault_cash,
+  (SELECT round(SUM(debit) - SUM(credit), 2) FROM public.ledger_entries
+    WHERE account_code = '1130') AS ledger_cash,
+  round(public.loma_vault_cash_balance(NULL)
+    - (SELECT round(SUM(debit) - SUM(credit), 2) FROM public.ledger_entries
+        WHERE account_code = '1130'), 2) AS gap,
+  CASE WHEN abs(public.loma_vault_cash_balance(NULL)
+    - (SELECT round(SUM(debit) - SUM(credit), 2) FROM public.ledger_entries
+        WHERE account_code = '1130')) <= 0.05
+    THEN 'OK' ELSE 'FAIL' END AS status;
+
+-- ===========================================================================
+-- 12) كل مرتجع نقدي له حركة خزنة مقابلة
+-- ===========================================================================
+SELECT
+  'cash_returns_without_vault' AS check_name,
+  count(*) AS offenders,
+  CASE WHEN count(*) = 0 THEN 'OK' ELSE 'FAIL' END AS status
+FROM public.returns r
+WHERE COALESCE(r.refund_method, 'cash') = 'cash'
+  AND r.return_total > 0
+  AND NOT EXISTS (
+    SELECT 1 FROM public.vault_entries ve
+     WHERE ve.type = 'return' AND ve.method = 'cash'
+       AND abs(ve.amount - r.return_total) < 0.01
+       AND ve.note LIKE '%#' || r.return_no || '%'
+  );
+
+-- ===========================================================================
+-- 13) لا مبيعات إلكترونية مقيَّدة في الصندوق 1130
+-- ===========================================================================
+SELECT
+  'e_payments_in_cash_account' AS check_name,
+  count(*) AS offenders,
+  CASE WHEN count(*) = 0 THEN 'OK' ELSE 'FAIL' END AS status
+FROM public.ledger_entries le
+JOIN public.sales s ON s.id = le.source_id AND le.source_type = 'sale'
+WHERE le.account_code = '1130'
+  AND s.payment_method IN ('wallet', 'instapay', 'card')
+  AND le.debit > 0;

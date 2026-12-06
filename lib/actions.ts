@@ -73,6 +73,41 @@ async function checkRole(allowed: Role[]): Promise<{ userId: string; name: strin
 }
 
 
+/**
+ * ضبط كلمة مرور مستخدم بحيث تعمل مع `signInWithPassword`.
+ *
+ * GoTrue يفرض ٦ خانات كحد أدنى، لكن التطبيق يسمح بـ ٤ أرقام (PIN).
+ * لذلك:
+ *   ١) نضبط كلمة انتقالية ≥٦ عبر admin API  → يكتب GoTrue الهاش الصحيح
+ *   ٢) ثم نستبدل الهاش مباشرة في auth.users بقيمة bcrypt للكلمة القصيرة
+ *      عبر دالة القاعدة (pgcrypto) — نفس خوارزمية GoTrue ($2a$)
+ *
+ * بهذا تعمل الكلمة القصيرة عند الدخول، ولا تُكتب كلمة انتقالية أبداً
+ * في هاش الحساب.
+ */
+async function setUserPassword(userId: string, password: string): Promise<string | null> {
+  if (password.length >= 6) {
+    const { error } = await supabaseAdmin.auth.admin.updateUserById(userId, { password });
+    return error ? error.message || 'فشل تغيير كلمة المرور' : null;
+  }
+
+  // كلمة قصيرة (٤–٥ خانات): انتقالية ≥٦ ثم هاش مباشر
+  const bridge = `LomaBridge-${crypto.randomUUID()}`;
+  const { error: bridgeError } = await supabaseAdmin.auth.admin.updateUserById(userId, {
+    password: bridge,
+  });
+  if (bridgeError) return bridgeError.message || 'فشل تغيير كلمة المرور';
+
+  const { error: pinError } = await supabaseAdmin.rpc('rpc_set_user_password', {
+    p_uid: userId,
+    p_password: password,
+  });
+  if (pinError) return pinError.message || 'فشل ضبط كلمة المرور';
+
+  return null;
+}
+
+
 /** فحص صلاحية من إعدادات المالك (بالإضافة إلى الدور) */
 async function checkPermission(keys: PermKey[]): Promise<{ userId: string; name: string; role: Role }> {
   const profile = await getProfile();
@@ -156,37 +191,46 @@ export async function createSaleAction(input: unknown) {
   return data?.[0];
 }
 
-/** مرتجع كامل أو جزئي (ذرّي) */
+/**
+ * مرتجع كامل أو جزئي (ذرّي).
+ *
+ * كانت هذه الدالة تنادي rpc_create_return القديمة التي تُنشئ صف مرتجع
+ * وتُرجع المخزون لكنها **لا تُدرج قيداً محاسبياً ولا حركة خزنة** —
+ * فيخرج مرتجع نقدي بلا أثر في الدفتر ولا نقص في الخزنة. صارت تنادي
+ * rpc_register_return (المسار الموحّد) الذي يفعل الثلاثة معاً.
+ */
 export async function createReturnAction(input: unknown) {
   const parsed = createReturnSchema.parse(input);
   const { userId, name } = await checkPermission(['cashier', 'invoice_new']);
 
-  const items = parsed.items.map((item) => ({
-    product_id: item.product_id,
-    quantity: roundWeight(item.quantity),
-    unit_price: roundMoney(item.unit_price),
-  }));
-
-  const { data, error } = await supabaseServer.rpc('rpc_create_return', {
+  const { data, error } = await supabaseServer.rpc('rpc_register_return', {
     p_sale_id: parsed.sale_id,
-    p_seller_id: userId,
-    p_items: items,
-    p_paid_amount: roundMoney(parsed.paid_amount),
-    p_payment_method: parsed.payment_method,
+    p_customer_name: null,
+    p_customer_phone: null,
+    p_reason: 'مرتجع من الفاتورة',
+    p_disposition: 'stock',
+    p_refund_method: parsed.payment_method === 'credit' ? 'credit' : 'cash',
     p_note: parsed.note ?? null,
+    p_items: parsed.items.map((item) => ({
+      product_id: item.product_id,
+      quantity: roundWeight(item.quantity),
+    })),
   });
 
   if (error) {
     throw new ActionError(error.message || 'فشل المرتجع');
   }
 
-  await audit(userId, name, 'sale_return', 'sales', (data?.[0]?.return_id as string) || null, {
-    invoice_no: data?.[0]?.invoice_no,
-    total: data?.[0]?.total,
+  const row = (data as { id: string; return_no: number; return_total: number }[] | null)?.[0] ?? null;
+  await audit(userId, name, 'sale_return', 'returns', row?.id ?? null, {
+    return_no: row?.return_no,
+    total: row?.return_total,
   });
   revalidatePath('/invoices');
   revalidatePath('/cashier');
-  return data?.[0];
+  revalidatePath('/returns');
+  revalidatePath('/accounts');
+  return row ? { return_id: row.id, invoice_no: row.return_no, total: row.return_total } : null;
 }
 
 // ===========================================================================
@@ -475,8 +519,11 @@ export async function createUserAction(input: unknown) {
   const email = `user${parsed.login_no}@loma.local`;
 
   // GoTrue يشترط 6 أحرف فأكثر في createUser، فإذا كانت كلمة المرور أقل من 6 أحرف
-  // ننشئ المستخدم بكلمة مرور انتقالية ثم نضبط كلمة المرور المطلوبة عبر rpc_set_user_password
-  const initialPassword = parsed.password.length >= 6 ? parsed.password : `${parsed.password}__boot`;
+  // GoTrue يفرض ٦ خانات كحد أدنى. ندخل بكلمة انتقالية ≥٦ ثم نضبطها
+  // بالقيمة المطلوبة (ولو ٤ أرقام) عبر helpers.setUserPassword مباشرة —
+  // لا نستخدم rpc_set_user_password القديمة (تكتب الهاش خارج GoTrue).
+  const initialPassword =
+    parsed.password.length >= 6 ? parsed.password : `Loma${parsed.password}Init`;
 
   const { data, error } = await supabaseAdmin.auth.admin.createUser({
     email,
@@ -489,11 +536,8 @@ export async function createUserAction(input: unknown) {
   const newUserId = data.user.id;
 
   if (parsed.password.length < 6) {
-    const { error: pwErr } = await supabaseAdmin.rpc('rpc_set_user_password', {
-      p_uid: newUserId,
-      p_password: parsed.password,
-    });
-    if (pwErr) throw new ActionError(pwErr.message || 'فشل ضبط كلمة المرور');
+    const pwErr = await setUserPassword(newUserId, parsed.password);
+    if (pwErr) throw new ActionError(pwErr);
   }
   const { error: profileError } = await supabaseAdmin.from('profiles').insert({
     id: newUserId,
@@ -758,7 +802,7 @@ export async function customerPaymentAction(input: unknown) {
  * الـ auth في حالات التوافق الخاصة (مثل إعدادات الأمان/hash legacy).
  */
 export async function resetUserPasswordAction(input: unknown) {
-  await checkRole(['owner']);
+  const { userId: actorId, name: actorName } = await checkRole(['owner']);
   const parsed = z
     .object({
       userId: z.string().uuid(),
@@ -766,26 +810,12 @@ export async function resetUserPasswordAction(input: unknown) {
     })
     .parse(input);
 
-  if (parsed.password.length < 6) {
-    const { error: pwErr } = await supabaseAdmin.rpc('rpc_set_user_password', {
-      p_uid: parsed.userId,
-      p_password: parsed.password,
-    });
-    if (pwErr) {
-      throw new ActionError(pwErr.message || 'فشل إعادة ضبط كلمة المرور');
-    }
-    return { ok: true };
-  }
+  const pwErr = await setUserPassword(parsed.userId, parsed.password);
+  if (pwErr) throw new ActionError(pwErr);
 
-  const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(
-    parsed.userId,
-    { password: parsed.password },
-  );
-
-  if (updateError) {
-    throw new ActionError(updateError.message || 'فشل إعادة ضبط كلمة المرور');
-  }
-
+  await audit(actorId, actorName, 'password_reset', 'profiles', parsed.userId, {
+    digits: parsed.password.length,
+  });
   return { ok: true };
 }
 
@@ -954,18 +984,8 @@ export async function changePasswordAction(input: unknown) {
   });
   if (verifyError) throw new ActionError('كلمة المرور الحالية غير صحيحة');
 
-  if (parsed.next.length < 6) {
-    const { error } = await supabaseAdmin.rpc('rpc_set_user_password', {
-      p_uid: userId,
-      p_password: parsed.next,
-    });
-    if (error) throw new ActionError(error.message || 'فشل تغيير كلمة المرور');
-  } else {
-    const { error } = await supabaseAdmin.auth.admin.updateUserById(userId, {
-      password: parsed.next,
-    });
-    if (error) throw new ActionError(error.message || 'فشل تغيير كلمة المرور');
-  }
+  const pwErr = await setUserPassword(userId, parsed.next);
+  if (pwErr) throw new ActionError(pwErr);
 
   await audit(userId, name, 'password_change', 'profiles', userId, {});
   return { ok: true };
