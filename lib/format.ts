@@ -303,6 +303,43 @@ export function formatClock(value: Date | string | null | undefined): string {
   });
 }
 
+/**
+ * مدة مقروءة بالعربية: «24 ساعة و30 دقيقة».
+ * تُستخدم في تقرير الساعات لفترة (0025) حيث الدقة بالدقيقة مطلوبة،
+ * بخلاف formatHours الذي يعرض عدداً عشرياً للاستخدام المحاسبي.
+ *
+ * @param value ساعات عشرية (24.5) — أو ثوانٍ إن مرّرت unit='seconds'
+ * @param unit  وحدة المدخل: 'hours' (افتراضي) أو 'seconds'
+ */
+export function formatDuration(
+  value: number | string | null | undefined,
+  unit: 'hours' | 'seconds' = 'hours'
+): string {
+  if (value === null || value === undefined || value === '') return '—';
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return '—';
+
+  const totalMinutes = unit === 'seconds' ? Math.round(n / 60) : Math.round(n * 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+
+  const ar = (x: number) => x.toLocaleString('ar-EG');
+  if (hours === 0 && minutes === 0) return '٠ دقيقة';
+  if (hours === 0) return `${ar(minutes)} دقيقة`;
+  if (minutes === 0) return `${ar(hours)} ساعة`;
+  return `${ar(hours)} ساعة و${ar(minutes)} دقيقة`;
+}
+
+/**
+ * نفس formatDuration لكن بصيغة عشرية للعرض المحاسبي: «24.50 ساعة».
+ */
+export function formatDecimalHours(value: number | string | null | undefined): string {
+  if (value === null || value === undefined || value === '') return '—';
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '—';
+  return `${n.toFixed(2)} ساعة`;
+}
+
 /** عدد ساعات مقروء (٥٫٢٥ س) */
 export function formatHours(value: number | string | null | undefined): string {
   if (value === null || value === undefined || value === '') return '—';

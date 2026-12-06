@@ -15,6 +15,7 @@ import {
 } from '@/lib/actions';
 import { ActionError } from '@/lib/errors';
 import { AttendanceClock } from '@/components/AttendanceClock';
+import { HoursReportPanel } from '@/components/HoursReportPanel';
 import {
   formatDate,
   formatHours,
@@ -35,7 +36,7 @@ import type {
   PayrollRow,
 } from '@/lib/types';
 
-type Tab = 'team' | 'attendance' | 'payroll';
+type Tab = 'team' | 'attendance' | 'payroll' | 'hours';
 type RangeKey = 'week' | 'month' | 'custom';
 
 const SALARY_LABEL: Record<string, string> = {
@@ -153,7 +154,8 @@ export function EmployeesPanel({
   }, [range.from, range.to, isOwner, logEmployee]);
 
   useEffect(() => {
-    if (tab === 'team') return;
+    // تبويب «الساعات» له استعلامه الخاص داخل HoursReportPanel
+    if (tab === 'team' || tab === 'hours') return;
     load();
   }, [tab, load]);
 
@@ -382,6 +384,7 @@ export function EmployeesPanel({
           [
             ['team', 'الموظفون'],
             ['attendance', 'الحضور والغياب'],
+            ['hours', 'الساعات'],
             ['payroll', 'الرواتب'],
           ] as [Tab, string][]
         ).map(([id, label]) => (
@@ -581,7 +584,14 @@ export function EmployeesPanel({
         </>
       )}
 
-      {tab !== 'team' && (
+      {tab === 'hours' && (
+        <HoursReportPanel
+          employees={employees.map((e) => ({ id: e.id, full_name: e.full_name }))}
+          isOwner={isOwner}
+        />
+      )}
+
+      {tab !== 'team' && tab !== 'hours' && (
         <>
           <div className="card flex flex-wrap items-end gap-2 p-3">
             <div className="flex flex-wrap gap-1.5">
