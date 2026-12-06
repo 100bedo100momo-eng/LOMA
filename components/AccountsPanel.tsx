@@ -11,7 +11,7 @@ import {
   settlePayrollAction,
 } from '@/lib/actions';
 import { ActionError } from '@/lib/errors';
-import { formatDate, formatMoney, formatTime } from '@/lib/format';
+import { formatDate, formatHours, formatMoney, formatTime } from '@/lib/format';
 import { startOfStoreMonthKey, storeDateKey } from '@/lib/format';
 import type {
   AccountRow,
@@ -20,6 +20,7 @@ import type {
   EmployeeAdjustment,
   EmployeeStatement,
   PayrollPaymentRow,
+  PayrollRow,
 } from '@/lib/types';
 
 type Tab = 'overview' | 'chart' | 'employees' | 'payroll';
@@ -71,6 +72,13 @@ export function AccountsPanel({
   const [accounts, setAccounts] = useState<AccountRow[]>(initialAccounts);
   const [statements, setStatements] = useState<EmployeeStatement[]>(initialStatements);
   const [payments, setPayments] = useState<PayrollPaymentRow[]>(initialPayments);
+  /** احتساب الساعات الحالي (0026) — مصدر «مستحق = ساعات × أجر بسقف» */
+  const [payrollRows, setPayrollRows] = useState<PayrollRow[]>([]);
+
+  const payrollByEmp = useMemo(
+    () => new Map(payrollRows.map((r) => [r.employee_id, r])),
+    [payrollRows]
+  );
 
   const [rangeKey, setRangeKey] = useState<'month' | 'prev' | 'year' | 'custom'>('month');
   const [from, setFrom] = useState(startOfStoreMonthKey());
@@ -92,19 +100,21 @@ export function AccountsPanel({
   }, [rangeKey, from, to]);
 
   const reload = useCallback(async () => {
-    const [sumRes, accRes, stRes, payRes] = await Promise.all([
+    const [sumRes, accRes, stRes, payRes, prRes] = await Promise.all([
       supabase.rpc('rpc_accounts_summary', { p_from: range.from, p_to: range.to }),
       supabase.rpc('rpc_accounts_overview', { p_from: range.from, p_to: range.to }),
       supabase.rpc('rpc_employees_statements'),
       supabase.rpc('rpc_payroll_payments_list', { p_from: range.from, p_to: range.to }),
+      supabase.rpc('rpc_payroll', { p_from: range.from, p_to: range.to }),
     ]);
-    const firstError = sumRes.error || accRes.error || stRes.error || payRes.error;
+    const firstError = sumRes.error || accRes.error || stRes.error || payRes.error || prRes.error;
     if (firstError) setError(firstError.message);
     else setError('');
     setSummary(((sumRes.data as AccountsSummary[] | null)?.[0] ?? null));
     setAccounts((accRes.data ?? []) as AccountRow[]);
     setStatements((stRes.data ?? []) as EmployeeStatement[]);
     setPayments((payRes.data ?? []) as PayrollPaymentRow[]);
+    setPayrollRows((prRes.data ?? []) as PayrollRow[]);
   }, [range.from, range.to]);
 
   const refresh = () => {
@@ -465,11 +475,45 @@ export function AccountsPanel({
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4">
-                    <Cell label="مستحق (مرتبات)" value={formatMoney(emp.payroll_accrued)} />
+                    <Cell label="مستحق (ساعات × أجر)" value={formatMoney(emp.payroll_accrued)} />
                     <Cell label="مدفوع فعلاً" value={formatMoney(emp.payroll_paid)} tone="green" />
                     <Cell label="متبقي له" value={formatMoney(emp.payroll_remaining)} tone="red" />
                     <Cell label="سلف متبقية" value={formatMoney(emp.advances_open)} tone="amber" />
                   </div>
+
+                  {(() => {
+                    const row = payrollByEmp.get(emp.employee_id);
+                    if (!row) return null;
+                    return (
+                      <div className="rounded-xl bg-olive-50 p-2.5 text-[11px] dark:bg-olive-900/30">
+                        <p className="text-olive-600 dark:text-olive-300">
+                          <span className="font-bold">احتساب الساعات:</span>{' '}
+                          {formatHours(row.hours_total)} × {formatMoney(row.hourly_rate)}/ساعة
+                          {' = '}
+                          <span className="font-bold">{formatMoney(row.hours_pay ?? 0)}</span>
+                          {row.salary_type === 'monthly' && row.cap_amount != null && (
+                            <>
+                              {' '}· سقف الفترة{' '}
+                              <span className="font-bold">{formatMoney(row.cap_amount)}</span>
+                            </>
+                          )}
+                          {row.capped && (
+                            <span className="ms-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+                              مُقيَّد بالسقف
+                            </span>
+                          )}
+                        </p>
+                        <p className="mt-0.5 text-olive-500 dark:text-olive-400">
+                          الساعات من الجلسات المسجّلة في الفترة {range.from} → {range.to}
+                          {Number(row.hours_total) === 0 && (
+                            <span className="text-red-600 dark:text-red-400">
+                              {' '}— لا ساعات مسجّلة، سجّل الحضور أولاً
+                            </span>
+                          )}
+                        </p>
+                      </div>
+                    );
+                  })()}
 
                   <div className="flex flex-wrap gap-1.5">
                     <button type="button" className="rounded-lg bg-amber-600 px-2.5 py-1.5 text-[11px] font-bold text-white" onClick={() => openAdjustment(emp, 'advance')} disabled={pending}>
