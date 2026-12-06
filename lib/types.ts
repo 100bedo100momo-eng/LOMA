@@ -613,6 +613,12 @@ export interface PayrollRow {
   gross: number;
   deduction: number;
   net: number;
+  /** سقف الفترة = الراتب الشهري × (أيام الفترة / 30) — null لغير الشهري */
+  cap_amount?: number | null;
+  /** قيمه الساعات قبل تطبيق السقف = الساعات × أجر الساعة */
+  hours_pay?: number;
+  /** true إن ضرب الأجر الساعاتُ سقفَ الراتب فتم تقييده */
+  capped?: boolean;
   hours_mode?: HoursMode;
   monthly_hours?: number;
   target_hours?: number;
@@ -796,4 +802,17 @@ export interface HoursSessionRow {
   is_open: boolean;
   /** true = الجلسة بدأت قبل الفترة أو انتهت بعدها فحُسب جزء منها فقط */
   clipped: boolean;
+}
+
+/** المستحق الكلي لموظف في فترة (0026) — rpc_payroll_due */
+export interface PayrollDueRow {
+  employee_id: string;
+  full_name: string;
+  hours_total: number;
+  hourly_rate: number;
+  due_amount: number;
+  cap_amount: number | null;
+  capped: boolean;
+  paid_amount: number;
+  remaining: number;
 }
