@@ -185,7 +185,8 @@ BEGIN
 END;
 $function$;
 
-GRANT EXECUTE ON FUNCTION public.rpc_hours_report(timestamptz, timestamptz, uuid) TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.rpc_hours_report(timestamptz, timestamptz, uuid) FROM anon, PUBLIC;
+GRANT  EXECUTE ON FUNCTION public.rpc_hours_report(timestamptz, timestamptz, uuid) TO authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
 -- تفصيل الجلسات (سجل-by-سجل) بنفس منطق القصّ — للعرض التفصيلي
@@ -253,6 +254,27 @@ BEGIN
 END;
 $function$;
 
-GRANT EXECUTE ON FUNCTION public.rpc_hours_sessions(timestamptz, timestamptz, uuid, integer) TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.rpc_hours_sessions(timestamptz, timestamptz, uuid, integer) FROM anon, PUBLIC;
+GRANT  EXECUTE ON FUNCTION public.rpc_hours_sessions(timestamptz, timestamptz, uuid, integer) TO authenticated, service_role;
 
 COMMIT;
+
+-- ---------------------------------------------------------------------------
+-- حماية دائمة: أي دالة rpc_* جديدة تُنشأ بعد اليوم يجب أن تُغلق على anon.
+-- (0023 طبّقتها مرة واحدة؛ هذا الحدث يُعيد تطبيقها بعد كل هجرة تُنشئ دوال.)
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN
+    SELECT p.oid::regprocedure::text AS sig
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND p.proname LIKE 'rpc\_%'
+      AND p.proname <> 'rpc_login_resolve'
+  LOOP
+    EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM anon, PUBLIC', r.sig);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated, service_role', r.sig);
+  END LOOP;
+END $$;
