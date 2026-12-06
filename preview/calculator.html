@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;font-family:Cairo,sans-serif}
+body{background:#f4f6ef;padding:18px;display:flex;gap:16px;align-items:flex-start}
+.header{background:#fff;border:1px solid #dde5cd;border-radius:10px;padding:7px 10px;display:flex;gap:8px;align-items:center;position:absolute;top:8px;left:8px;right:8px}
+.iconbtn{border:1px solid #567c2c;background:#567c2c;color:#fff;border-radius:12px;padding:6px;display:flex}
+.panel{position:absolute;top:56px;left:16px;width:264px;background:#fff;border:1px solid #dde5cd;border-radius:16px;overflow:hidden;box-shadow:0 20px 40px rgba(0,0,0,.18)}
+.head{display:flex;justify-content:space-between;align-items:center;background:#f4f6ef;border-bottom:1px solid #e8eede;padding:6px 10px}
+.ttl{font-size:11px;font-weight:800;color:#3f5d1f}
+kbd{background:#fff;border-radius:4px;padding:1px 4px;font-size:9px;font-weight:700;color:#8fa87a;box-shadow:0 1px 1px rgba(0,0,0,.08)}
+.mcr{font-size:10px;font-weight:700;color:#8fa87a;padding:2px 6px}
+.disp{padding:10px 12px 8px}
+.trail{height:14px;font-size:10px;color:#9fb08a;text-align:left;direction:ltr}
+.val{min-height:42px;display:flex;align-items:center;justify-content:flex-end;font-size:30px;font-weight:800;color:#1f2d10;direction:ltr;background:#eef3e2;border-radius:8px;padding:0 6px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:8px;direction:ltr}
+button.k{height:40px;border:none;border-radius:8px;font-size:16px;font-weight:800;cursor:pointer;font-family:Cairo}
+.num{background:#fff;color:#1f2d10;box-shadow:inset 0 0 0 1px #e3e9d8}
+.op{background:#eef3e2;color:#3f5d1f}
+.eq{background:#567c2c;color:#fff}
+.warn{background:#fdeaea;color:#c83232}
+.muted{background:#f6f8f1;color:#8fa87a}
+.foot{border-top:1px solid #eef1e8;padding:5px;text-align:center;font-size:9px;color:#a8b89a}
+</style></head><body>
+<div class="header">
+  <div class="iconbtn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M8 11h2M12 11h2M16 11h.01M8 15h2M12 15h2M16 15h.01M8 19h6"/></svg></div>
+  <span style="font-size:11px;color:#8fa87a">← زر الآلة في الشريط العلوي (بجوار الساعة)</span>
+</div>
+<div class="panel">
+  <div class="head">
+    <div style="display:flex;gap:6px;align-items:center">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8fa87a" stroke-width="2" stroke-linecap="round"><path d="M8 6h.01M8 12h.01M8 18h.01M16 6h.01M16 12h.01M16 18h.01"/></svg>
+      <span class="ttl">آلة حاسبة</span><kbd>F12</kbd>
+    </div>
+    <div style="display:flex;gap:2px;align-items:center"><span class="mcr">مسح</span><span class="mcr" style="color:#c83232;font-size:14px">✕</span></div>
+  </div>
+  <div class="disp">
+    <div class="trail">150 × 2 =</div>
+    <div class="val">300</div>
+  </div>
+  <div class="grid">
+    <button class="k warn">C</button><button class="k muted">±</button><button class="k muted">⌫</button><button class="k op">÷</button>
+    <button class="k num">7</button><button class="k num">8</button><button class="k num">9</button><button class="k op">×</button>
+    <button class="k num">4</button><button class="k num">5</button><button class="k num">6</button><button class="k op">−</button>
+    <button class="k num">1</button><button class="k num">2</button><button class="k num">3</button><button class="k op">+</button>
+    <button class="k num" style="grid-column:span 2">0</button><button class="k num">.</button><button class="k eq">=</button>
+  </div>
+  <div class="foot">اسحبها من الرأس · Esc للإغلاق · Shift+F12 لأدوات المتصفح</div>
+</div>
+</body></html>

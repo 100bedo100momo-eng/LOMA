@@ -11,6 +11,7 @@ import { AthkarTicker } from '@/components/AthkarTicker';
 import type { Role } from '@/lib/types';
 import { canOpenPath, type FeatureFlags, type PermissionMap } from '@/lib/permissions';
 import { StoreClock } from './StoreClock';
+import { Calculator } from '@/components/Calculator';
 
 export interface NavItem {
   href: string;
@@ -321,6 +322,7 @@ export function AppShell({ role, fullName, permissions, features, children }: Ap
             </span>
           </Link>
           <div className="flex items-center gap-2">
+            <Calculator />
             <StoreClock />
             <AttendanceWidget />
             {role === 'owner' && <NotificationBell />}
