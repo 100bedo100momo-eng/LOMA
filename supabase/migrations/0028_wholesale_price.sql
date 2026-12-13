@@ -229,13 +229,14 @@ BEGIN
     SELECT * INTO v_product FROM public.products WHERE id = (v_item->>'product_id')::uuid;
     v_qty := loma_round_weight((v_item->>'quantity')::numeric);
     v_price := (v_item->>'unit_price')::numeric;
-    v_price_type := COALESCE(NULLIF(btrim(v_item->>'price_type'), ''), 'retail');
     IF COALESCE((v_item->>'amount_mode')::boolean, false) THEN
       v_amount := loma_round_money((v_item->>'amount')::numeric);
     ELSE
       v_amount := loma_round_money(v_qty * v_price);
     END IF;
 
+    -- نوع السعر المحفوظ مع السطر (نفس القيمة التي تم التحقق منها في الحلقة الأولى)
+    v_price_type := COALESCE(NULLIF(btrim(v_item->>'price_type'), ''), 'retail');
     INSERT INTO public.sale_items (sale_id, product_id, product_name, unit, unit_price, unit_cost,
       quantity, amount, discount, amount_mode, barcode, price_type)
     VALUES (v_sale_id, v_product.id, v_product.name, v_product.unit, v_price, v_product.price_cost,
