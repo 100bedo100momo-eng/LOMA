@@ -30,7 +30,7 @@ export default function ProductsPage() {
     const [p, u] = await Promise.all([
       supabase
         .from('products')
-        .select('id, name, description, unit, price_sell, price_cost, stock, min_order, image_url, image_alt, archived, archived_at, quick_picks, quick_labels')
+        .select('id, name, description, unit, price_sell, price_wholesale, price_cost, stock, min_order, image_url, image_alt, archived, archived_at, quick_picks, quick_labels')
         .is('deleted_at', null)
         .order('name', { ascending: true }),
       supabase.from('purchase_units').select('id, name, ratio'),
@@ -122,7 +122,7 @@ export default function ProductsPage() {
         <div>
           <h1 className="text-2xl font-extrabold text-olive-800 dark:text-olive-50">المنتجات</h1>
           <p className="text-sm text-olive-500 dark:text-olive-400">
-            إدارة التسعير والتكلفة والوحدة والتنبيه (شامل الصور)
+            إدارة أسعار القطاعي والجملة والتكلفة والوحدة والتنبيه (شامل الصور)
           </p>
         </div>
         <button type="button" onClick={() => setCreating(true)} className="btn-primary">
@@ -167,9 +167,15 @@ export default function ProductsPage() {
                 <p className="text-xs text-olive-500 dark:text-olive-400">{p.unit === 'kg' ? 'بالكجم' : 'بالقطعة'}</p>
                 <div className="grid grid-cols-2 gap-1.5">
                   <div className="rounded-lg bg-olive-50 p-1.5 dark:bg-olive-900/20">
-                    <p className="text-[10px] text-olive-400">سعر البيع</p>
+                    <p className="text-[10px] text-olive-400">قطاعي</p>
                     <p className="text-sm font-bold text-olive-700 dark:text-olive-200">
                       {formatMoney(p.price_sell)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-olive-50 p-1.5 dark:bg-olive-900/20">
+                    <p className="text-[10px] text-olive-400">جملة</p>
+                    <p className="text-sm font-bold text-olive-700 dark:text-olive-200">
+                      {p.price_wholesale != null ? formatMoney(p.price_wholesale) : '—'}
                     </p>
                   </div>
                   <div className="rounded-lg bg-olive-50 p-1.5 dark:bg-olive-900/20">
@@ -349,6 +355,9 @@ function ProductForm({
   const [description, setDescription] = useState(product?.description ?? '');
   const [unit, setUnit] = useState<'kg' | 'piece'>(product?.unit ?? 'kg');
   const [priceSell, setPriceSell] = useState(product ? String(product.price_sell) : '');
+  const [priceWholesale, setPriceWholesale] = useState(
+    product?.price_wholesale != null ? String(product.price_wholesale) : ''
+  );
   const [priceCost, setPriceCost] = useState(product ? String(product.price_cost) : '');
   const [minOrder, setMinOrder] = useState(product ? String(product.min_order) : '');
   const [imageUrl, setImageUrl] = useState(product?.image_url ?? '');
@@ -356,6 +365,12 @@ function ProductForm({
 
   const submit = async () => {
     setError('');
+    const wholesaleRaw = priceWholesale.trim();
+    const wholesaleValue = wholesaleRaw === '' ? null : parseFloat(wholesaleRaw);
+    if (wholesaleRaw !== '' && (!Number.isFinite(wholesaleValue) || (wholesaleValue ?? 0) <= 0)) {
+      setError('سعر الجملة لازم يكون أكبر من صفر — أو اتركه فاضي لو مش متاح');
+      return;
+    }
     try {
       if (product) {
         await updateProductAction({
@@ -364,6 +379,7 @@ function ProductForm({
           description: description || null,
           unit,
           price_sell: roundMoney(parseFloat(priceSell) || 0),
+          price_wholesale: wholesaleValue == null ? null : roundMoney(wholesaleValue),
           price_cost: roundMoney(parseFloat(priceCost) || 0),
           min_order: roundWeight(parseFloat(minOrder) || 0),
           image_url: imageUrl || null,
@@ -374,6 +390,7 @@ function ProductForm({
           description: description || null,
           unit,
           price_sell: roundMoney(parseFloat(priceSell) || 0),
+          price_wholesale: wholesaleValue == null ? null : roundMoney(wholesaleValue),
           price_cost: roundMoney(parseFloat(priceCost) || 0),
           min_order: roundWeight(parseFloat(minOrder) || 0),
           image_url: imageUrl || null,
@@ -405,7 +422,18 @@ function ProductForm({
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="label">الوحدة</label>
-            <select className="input" value={unit} onChange={(e) => setUnit(e.target.value as 'kg' | 'piece')}>
+            <select
+              className="input"
+              value={unit}
+              onChange={(e) => {
+                const next = e.target.value as 'kg' | 'piece';
+                // سعر الجملة مرتبط بالوحدة — لا ننقله تلقائياً لوحدة مختلفة
+                if (product && next !== product.unit && priceWholesale.trim() !== '') {
+                  setPriceWholesale('');
+                }
+                setUnit(next);
+              }}
+            >
               <option value="kg">بالكجم (وزن)</option>
               <option value="piece">بالقطعة</option>
             </select>
@@ -415,11 +443,29 @@ function ProductForm({
             <input className="input" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="/products/olive.jpg" />
           </div>
         </div>
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="label">سعر البيع</label>
+            <label className="label">سعر البيع (قطاعي)</label>
             <input type="number" min="0" step="0.01" className="input" value={priceSell} onChange={(e) => setPriceSell(e.target.value)} />
           </div>
+          <div>
+            <label className="label">سعر الجملة (اختياري)</label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              className="input"
+              value={priceWholesale}
+              onChange={(e) => setPriceWholesale(e.target.value)}
+              placeholder="اتركه فاضي = غير متاح"
+            />
+            <p className="mt-1 text-[11px] text-olive-400">
+              لكل {unit === 'kg' ? 'كيلو' : 'قطعة'} من نفس وحدة الصنف. لا يغيّر سعر القطاعي.
+              تغيير الوحدة يتطلب إدخال سعر الجملة من جديد.
+            </p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="label">التكلفة</label>
             <input type="number" min="0" step="0.01" className="input" value={priceCost} onChange={(e) => setPriceCost(e.target.value)} />

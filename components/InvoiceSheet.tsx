@@ -77,11 +77,12 @@ export function InvoiceSheet({
         <thead>
           <tr>
             <th style={{ width: '8%' }}>م</th>
-            <th style={{ width: '40%' }}>الصنف</th>
-            <th style={{ width: '12%' }}>الوحدة</th>
-            <th style={{ width: '13%' }}>الكمية</th>
-            <th style={{ width: '13%' }}>السعر</th>
-            <th style={{ width: '14%' }}>الإجمالي</th>
+            <th style={{ width: '36%' }}>الصنف</th>
+            <th style={{ width: '11%' }}>الوحدة</th>
+            <th style={{ width: '12%' }}>الكمية</th>
+            <th style={{ width: '11%' }}>نوع السعر</th>
+            <th style={{ width: '11%' }}>السعر</th>
+            <th style={{ width: '11%' }}>الإجمالي</th>
           </tr>
         </thead>
         <tbody>
@@ -93,13 +94,16 @@ export function InvoiceSheet({
               <td className="inv-center">
                 {item.unit === 'piece' ? item.quantity : formatWeight(item.quantity)}
               </td>
+              <td className="inv-center">
+                {item.price_type === 'wholesale' ? 'جملة' : 'قطاعي'}
+              </td>
               <td className="inv-center">{formatMoney(item.unit_price)}</td>
               <td className="inv-center inv-strong">{formatMoney(item.amount)}</td>
             </tr>
           ))}
           {items.length === 0 && (
             <tr>
-              <td colSpan={6} className="inv-center inv-muted">
+              <td colSpan={7} className="inv-center inv-muted">
                 لا توجد أصناف مسجّلة لهذه الفاتورة
               </td>
             </tr>

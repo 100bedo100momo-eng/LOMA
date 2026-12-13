@@ -14,7 +14,8 @@ import { Receipt } from '@/components/Receipt';
 import { Modal, Notice, ProductImage, SubmitButton } from '@/components/ui';
 import { formatMoney, formatWeight, roundMoney, roundWeight, weightFromAmount } from '@/lib/format';
 import { shiftLabel, shiftPeriod, shiftPeriodOf, shiftPeriodFromHour, type ShiftPeriod } from '@/lib/shifts';
-import type { PosProduct, Sale, SaleItem, ShiftSummary } from '@/lib/types';
+import type { PosProduct, PriceType, Sale, SaleItem, ShiftSummary } from '@/lib/types';
+import { hasWholesalePrice, priceTypeLabel, wholesalePriceFor } from '@/lib/pricing';
 
 type QtyMode = 'kg' | 'g' | 'price' | 'piece';
 
@@ -26,6 +27,10 @@ interface CartLine {
   amount?: number;
   mode: QtyMode;
   label: string;
+  /** نوع السعر المختار لهذا السطر — قطاعي افتراضياً */
+  priceType: PriceType;
+  /** سعر الوحدة الفعلي وقت الإضافة (لقطة) */
+  unitPrice: number;
 }
 
 interface ShiftInfo {
@@ -80,6 +85,11 @@ function arabicNum(value: number): string {
   return text.replace(/[0-9]/g, (d) => AR_DIGITS[Number(d)]).replace('.', '٫');
 }
 
+/** تسمية الكمية حسب وحدة الصنف */
+function quantityLabel(unit: string, quantity: number): string {
+  return unit === 'piece' ? `${quantity} قطعة` : formatWeight(quantity);
+}
+
 /** اختيارات الصنف السريعة: تخصيص المالك أولاً، وإلا الافتراضي حسب الوحدة */
 function quickPicksFor(product: PosProduct): { qty: number; label: string }[] {
   const custom = (product.quick_picks ?? []).filter((q) => Number(q) > 0);
@@ -114,6 +124,8 @@ export default function CashierPage() {
   const [step, setStep] = useState<'pick' | 'qty' | 'checkout'>('pick');
   const [picked, setPicked] = useState<PosProduct | null>(null);
   const [mode, setMode] = useState<QtyMode>('kg');
+  /** نوع السعر لسطر الصنف المفتوح — القطاعي هو الافتراضي */
+  const [priceType, setPriceType] = useState<PriceType>('retail');
   const [qtyValue, setQtyValue] = useState('');
   const [discountType, setDiscountType] = useState<'none' | 'percent' | 'amount'>('none');
   const [discountValue, setDiscountValue] = useState('');
@@ -244,6 +256,7 @@ export default function CashierPage() {
   const pickProduct = (product: PosProduct) => {
     setPicked(product);
     setMode(product.unit === 'piece' ? 'piece' : 'kg');
+    setPriceType('retail');
     setQtyValue(product.unit === 'piece' ? '1' : '1');
     setError('');
     setStep('qty');
@@ -271,14 +284,20 @@ export default function CashierPage() {
     const label = product.unit === 'piece' ? `${quantity} قطعة` : formatWeight(quantity);
 
     setCart((prev) => {
-      const same = prev.find((l) => l.product.id === product.id && !l.amountMode);
+      const same = prev.find(
+        (l) =>
+          l.product.id === product.id &&
+          !l.amountMode &&
+          l.priceType === 'retail' &&
+          l.unitPrice === price
+      );
       if (same) {
         return prev.map((l) =>
           l.key === same.key
             ? {
                 ...l,
                 quantity: roundWeight(l.quantity + quantity),
-                label: formatWeight(roundWeight(l.quantity + quantity)),
+                label: quantityLabel(product.unit, roundWeight(l.quantity + quantity)),
               }
             : l
         );
@@ -292,6 +311,8 @@ export default function CashierPage() {
           amountMode: false,
           mode,
           label,
+          priceType: 'retail',
+          unitPrice: price,
         },
       ];
     });
@@ -304,15 +325,25 @@ export default function CashierPage() {
   const qtyNumber = Number(qtyValue) || 0;
 
   const computed = useMemo(() => {
-    if (!picked) return { quantity: 0, amount: 0, label: '', warning: '' };
-    const price = Number(picked.price_sell) || 0;
+    if (!picked) return { quantity: 0, amount: 0, label: '', warning: '', unitPrice: 0 };
+    const wholesale = wholesalePriceFor(picked, picked.unit);
+    const unitPrice =
+      priceType === 'wholesale' ? wholesale ?? 0 : Number(picked.price_sell) || 0;
+    const priceWarning =
+      priceType === 'wholesale' && wholesale == null
+        ? 'سعر الجملة غير متاح لهذا الصنف/الوحدة — اختَر «قطاعي» أو اطلب من الإدارة ضبط سعر الجملة'
+        : '';
+    if (priceWarning) {
+      return { quantity: 0, amount: 0, label: '', warning: priceWarning, unitPrice: 0 };
+    }
 
     if (mode === 'price') {
       const amount = roundMoney(qtyNumber);
-      const quantity = price > 0 ? weightFromAmount(amount, price) : 0;
+      const quantity = unitPrice > 0 ? weightFromAmount(amount, unitPrice) : 0;
       return {
         quantity,
         amount,
+        unitPrice,
         label: `${formatMoney(amount)} (${formatWeight(quantity)})`,
         warning:
           picked.unit === 'kg' && quantity > Number(picked.stock)
@@ -325,7 +356,8 @@ export default function CashierPage() {
       const quantity = roundWeight(Math.max(qtyNumber, 0));
       return {
         quantity,
-        amount: roundMoney(quantity * price),
+        amount: roundMoney(quantity * unitPrice),
+        unitPrice,
         label: `${quantity} قطعة`,
         warning: quantity > Number(picked.stock) ? `المطلوب أكبر من المخزون (${picked.stock})` : '',
       };
@@ -335,14 +367,19 @@ export default function CashierPage() {
     const quantity = mode === 'g' ? roundWeight(qtyNumber / 1000) : roundWeight(qtyNumber);
     return {
       quantity,
-      amount: roundMoney(quantity * price),
+      amount: roundMoney(quantity * unitPrice),
+      unitPrice,
       label: `${formatWeight(quantity)}`,
       warning: quantity > Number(picked.stock) ? `المطلوب أكبر من المخزون (${formatWeight(picked.stock)})` : '',
     };
-  }, [picked, mode, qtyNumber]);
+  }, [picked, mode, qtyNumber, priceType]);
 
   const commitPicked = (next: 'pick' | 'checkout') => {
     if (!picked) return;
+    if (priceType === 'wholesale' && wholesalePriceFor(picked, picked.unit) == null) {
+      setError('سعر الجملة غير متاح لهذا الصنف/الوحدة — اختَر «قطاعي» أو اطلب من الإدارة ضبط سعر الجملة');
+      return;
+    }
     if (computed.quantity <= 0 || computed.amount <= 0) {
       setError('اكتب كمية أو مبلغ صحيح');
       return;
@@ -361,11 +398,17 @@ export default function CashierPage() {
       amount: amountMode ? computed.amount : undefined,
       mode,
       label: computed.label,
+      priceType,
+      unitPrice: computed.unitPrice,
     };
 
     setCart((prev) => {
       const same = prev.find(
-        (l) => l.product.id === picked.id && l.amountMode === amountMode
+        (l) =>
+          l.product.id === picked.id &&
+          l.amountMode === amountMode &&
+          l.priceType === priceType &&
+          l.unitPrice === line.unitPrice
       );
       if (same) {
         return prev.map((l) =>
@@ -376,7 +419,7 @@ export default function CashierPage() {
                 amount: amountMode ? roundMoney((l.amount ?? 0) + (line.amount ?? 0)) : undefined,
                 label: amountMode
                   ? formatMoney(roundMoney((l.amount ?? 0) + (line.amount ?? 0)))
-                  : formatWeight(roundWeight(l.quantity + line.quantity)),
+                  : quantityLabel(picked.unit, roundWeight(l.quantity + line.quantity)),
               }
             : l
         );
@@ -390,10 +433,33 @@ export default function CashierPage() {
     setStep(next);
   };
 
+  /** أحدث نسخة من الصنف من قائمة الكاشير (قد تتغير الأسعار/الوحدة أثناء فتح الشاشة) */
+  const freshProduct = (product: PosProduct): PosProduct =>
+    products.find((p) => p.id === product.id) ?? product;
+
   const editLine = (line: CartLine) => {
     setCart((prev) => prev.filter((l) => l.key !== line.key));
-    setPicked(line.product);
+    const fresh = freshProduct(line.product);
+    setPicked(fresh);
+    setError('');
+    // تغيير وحدة البيع يلغي معنى الكمية القديمة — نطلب اختيار الكمية والسعر من جديد
+    if (fresh.unit !== line.product.unit) {
+      setMode(fresh.unit === 'piece' ? 'piece' : 'kg');
+      setPriceType('retail');
+      setQtyValue(fresh.unit === 'piece' ? '1' : '1');
+      setError(
+        `وحدة «${fresh.name}» اتغيرت — اختَر الكمية ونوع السعر من جديد قبل تأكيد البيع`
+      );
+      setStep('qty');
+      return;
+    }
     setMode(line.amountMode ? 'price' : line.mode);
+    setPriceType(line.priceType);
+    if (line.priceType === 'wholesale' && wholesalePriceFor(fresh, fresh.unit) == null) {
+      setError(
+        'سعر الجملة بقى غير متاح لهذا الصنف/الوحدة — اختَر «قطاعي» أو راجع الإدارة قبل تأكيد البيع'
+      );
+    }
     setQtyValue(
       line.amountMode
         ? String(line.amount ?? '')
@@ -407,6 +473,7 @@ export default function CashierPage() {
   const resetOrder = () => {
     setCart([]);
     setPicked(null);
+    setPriceType('retail');
     setQtyValue('');
     setStep('pick');
     setDiscountType('none');
@@ -421,7 +488,7 @@ export default function CashierPage() {
 
   // ===== الحساب =====
   const itemAmount = (l: CartLine) =>
-    l.amountMode ? (l.amount ?? 0) : roundMoney(l.quantity * l.product.price_sell);
+    l.amountMode ? (l.amount ?? 0) : roundMoney(l.quantity * l.unitPrice);
 
   const subtotal = useMemo(
     () => roundMoney(cart.reduce((sum, l) => sum + itemAmount(l), 0)),
@@ -459,14 +526,42 @@ export default function CashierPage() {
       return;
     }
 
+    // لا نبدّل السعر تلقائياً: أي سطر جملة أصبح غير متاح/متغير يُوقف البيع حتى يختار الكاشير
+    for (const line of cart) {
+      const fresh = freshProduct(line.product);
+      if (fresh.unit !== line.product.unit) {
+        setError(
+          `وحدة «${fresh.name}» اتغيرت — احذف السطر وأضفه من جديد قبل تأكيد البيع`
+        );
+        return;
+      }
+      if (line.priceType === 'wholesale') {
+        const currentWholesale = wholesalePriceFor(fresh, fresh.unit);
+        if (currentWholesale == null) {
+          setError(
+            `سعر الجملة غير متاح لـ«${fresh.name}» — افتح السطر واختَر السعر من جديد`
+          );
+          return;
+        }
+        if (roundMoney(currentWholesale) !== roundMoney(line.unitPrice)) {
+          setError(
+            `سعر الجملة لـ«${fresh.name}» اتغير — افتح السطر واختَر السعر من جديد قبل التأكيد`
+          );
+          return;
+        }
+      }
+    }
+
     setProcessing(true);
     try {
       const items = cart.map((l) => ({
         product_id: l.product.id,
         quantity: l.quantity,
-        unit_price: l.product.price_sell,
+        unit_price: l.unitPrice,
         amount: l.amountMode ? (l.amount ?? 0) : undefined,
         amount_mode: l.amountMode,
+        price_type: l.priceType,
+        unit: l.product.unit,
       }));
 
       const idempotencyKey = `sale-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
@@ -885,10 +980,71 @@ export default function CashierPage() {
                 <div className="min-w-0">
                   <h2 className="text-lg font-extrabold text-olive-800 dark:text-olive-50">{picked.name}</h2>
                   <p className="text-sm text-olive-500 dark:text-olive-300">
-                    {formatMoney(picked.price_sell)} / {picked.unit === 'kg' ? 'كجم' : 'قطعة'} · المتاح:{' '}
+                    قطاعي: {formatMoney(picked.price_sell)} / {picked.unit === 'kg' ? 'كجم' : 'قطعة'} · المتاح:{' '}
                     {picked.unit === 'kg' ? formatWeight(picked.stock) : `${picked.stock} قطعة`}
                   </p>
+                  {hasWholesalePrice(picked) && (
+                    <p className="text-sm font-semibold text-olive-600 dark:text-olive-300">
+                      جملة: {formatMoney(wholesalePriceFor(picked, picked.unit) ?? 0)} /{' '}
+                      {picked.unit === 'kg' ? 'كجم' : 'قطعة'}
+                    </p>
+                  )}
                 </div>
+              </div>
+
+              {/* نوع السعر — القطاعي افتراضي، والجملة تظهر فقط لو لها سعر للوحدة */}
+              <div className="rounded-xl border border-olive-200 p-2.5 dark:border-olive-800">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="label mb-0">نوع السعر</p>
+                  <span className="text-[11px] text-olive-400">
+                    الوحدة: {picked.unit === 'kg' ? 'كجم' : 'قطعة'}
+                  </span>
+                </div>
+                <div className="mt-1.5 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPriceType('retail')}
+                    className={`rounded-xl px-3 py-2 text-sm font-bold transition ${
+                      priceType === 'retail'
+                        ? 'bg-olive-600 text-white shadow-sm'
+                        : 'bg-olive-100 text-olive-700 hover:bg-olive-200 dark:bg-olive-900/40 dark:text-olive-200'
+                    }`}
+                  >
+                    قطاعي
+                    <span className="block text-[11px] font-semibold opacity-80">
+                      {formatMoney(picked.price_sell)} / {picked.unit === 'kg' ? 'كجم' : 'قطعة'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPriceType('wholesale')}
+                    disabled={!hasWholesalePrice(picked)}
+                    title={
+                      hasWholesalePrice(picked)
+                        ? 'سعر الجملة المعتمد لهذا الصنف'
+                        : 'لا يوجد سعر جملة معتمد لهذا الصنف/الوحدة'
+                    }
+                    className={`rounded-xl px-3 py-2 text-sm font-bold transition ${
+                      priceType === 'wholesale'
+                        ? 'bg-olive-600 text-white shadow-sm'
+                        : hasWholesalePrice(picked)
+                          ? 'bg-olive-100 text-olive-700 hover:bg-olive-200 dark:bg-olive-900/40 dark:text-olive-200'
+                          : 'cursor-not-allowed bg-olive-100/50 text-olive-400 dark:bg-olive-900/20 dark:text-olive-500'
+                    }`}
+                  >
+                    جملة
+                    <span className="block text-[11px] font-semibold opacity-80">
+                      {hasWholesalePrice(picked)
+                        ? `${formatMoney(wholesalePriceFor(picked, picked.unit) ?? 0)} / ${picked.unit === 'kg' ? 'كجم' : 'قطعة'}`
+                        : 'غير متاح'}
+                    </span>
+                  </button>
+                </div>
+                {!hasWholesalePrice(picked) && (
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-olive-400">
+                    سعر الجملة غير متاح لهذا الصنف/الوحدة — لازم الإدارة تضبطه من شاشة المنتجات.
+                  </p>
+                )}
               </div>
 
               {/* وحدة الإدخال */}
@@ -967,6 +1123,16 @@ export default function CashierPage() {
 
               {/* الناتج */}
               <div className="rounded-xl bg-olive-900 p-3 text-olive-50 dark:bg-olive-950">
+                <div className="flex items-center justify-between text-xs text-olive-300">
+                  <span>سعر الوحدة</span>
+                  <span>
+                    {formatMoney(computed.unitPrice)} / {picked.unit === 'kg' ? 'كجم' : 'قطعة'}
+                  </span>
+                </div>
+                <div className="mb-1 flex items-center justify-between text-xs text-olive-300">
+                  <span>نوع السعر</span>
+                  <span className="font-bold text-olive-100">{priceTypeLabel(priceType)}</span>
+                </div>
                 <div className="flex items-center justify-between text-sm">
                   <span>المطلوب</span>
                   <span className="font-extrabold">
@@ -1007,6 +1173,7 @@ export default function CashierPage() {
                   type="button"
                   onClick={() => {
                     setPicked(null);
+                    setPriceType('retail');
                     setStep('pick');
                     setError('');
                   }}
@@ -1045,8 +1212,17 @@ export default function CashierPage() {
                           {line.product.name}
                         </p>
                         <p className="text-[11px] text-olive-500 dark:text-olive-400">
-                          {line.label} · {formatMoney(line.product.price_sell)}/
-                          {line.product.unit === 'kg' ? 'كجم' : 'قطعة'}
+                          {line.label} · {formatMoney(line.unitPrice)}/
+                          {line.product.unit === 'kg' ? 'كجم' : 'قطعة'} ·{' '}
+                          <span
+                            className={
+                              line.priceType === 'wholesale'
+                                ? 'font-bold text-amber-700 dark:text-amber-400'
+                                : 'font-semibold text-olive-600 dark:text-olive-300'
+                            }
+                          >
+                            {priceTypeLabel(line.priceType)}
+                          </span>
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">

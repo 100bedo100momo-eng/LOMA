@@ -52,6 +52,7 @@ export function Receipt({
               <span style={{ fontSize: '10px' }}>
                 {formatWeight(item.quantity)}
                 {item.amount_mode && ' (بالجنيه)'}
+                {item.price_type === 'wholesale' && ' · جملة'}
               </span>
             </span>
             <span>

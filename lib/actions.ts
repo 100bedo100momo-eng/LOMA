@@ -162,6 +162,9 @@ export async function createSaleAction(input: unknown) {
     unit_price: roundMoney(item.unit_price),
     amount: item.amount != null ? roundMoney(item.amount) : undefined,
     amount_mode: item.amount_mode ?? false,
+    // نوع السعر والوحدة يُتحققان أيضاً داخل rpc_create_sale (طبقة الحفظ)
+    price_type: item.price_type ?? 'retail',
+    unit: item.unit ?? null,
   }));
 
   const { data, error } = await supabaseServer.rpc('rpc_create_sale', {
@@ -615,6 +618,14 @@ export async function updateProductAction(input: unknown) {
       name: parsed.name,
       unit: parsed.unit,
       price_sell: roundMoney(parsed.price_sell),
+      // غياب الحقل = لا نلمس سعر الجملة (توافق مع نسخة قديمة من الشاشة)،
+      // وnull الصريح = مسح السعر.
+      ...(parsed.price_wholesale !== undefined
+        ? {
+            price_wholesale:
+              parsed.price_wholesale != null ? roundMoney(parsed.price_wholesale) : null,
+          }
+        : {}),
       price_cost: roundMoney(parsed.price_cost),
       min_order: roundWeight(parsed.min_order),
       barcode: parsed.barcode ?? null,
@@ -629,6 +640,7 @@ export async function updateProductAction(input: unknown) {
   await audit(userId, name, 'product_update', 'products', parsed.product_id, {
     name: parsed.name,
     price_sell: parsed.price_sell,
+    price_wholesale: parsed.price_wholesale ?? null,
   });
   revalidatePath('/products');
   revalidatePath('/cashier');
@@ -647,6 +659,8 @@ export async function createProductAction(input: unknown) {
       name: parsed.name,
       unit: parsed.unit,
       price_sell: roundMoney(parsed.price_sell),
+      price_wholesale:
+        parsed.price_wholesale != null ? roundMoney(parsed.price_wholesale) : null,
       price_cost: roundMoney(parsed.price_cost),
       min_order: roundWeight(parsed.min_order),
       barcode: parsed.barcode ?? null,
@@ -659,7 +673,10 @@ export async function createProductAction(input: unknown) {
     .single();
   if (error) throw new ActionError(error.message || 'فشل إضافة المنتج');
 
-  await audit(userId, name, 'product_create', 'products', data.id, { name: parsed.name });
+  await audit(userId, name, 'product_create', 'products', data.id, {
+    name: parsed.name,
+    price_wholesale: parsed.price_wholesale ?? null,
+  });
   revalidatePath('/products');
   revalidatePath('/cashier');
   return { ok: true, id: data.id };
