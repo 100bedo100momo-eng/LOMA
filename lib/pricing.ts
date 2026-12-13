@@ -25,17 +25,6 @@ export function hasWholesalePrice(product: {
   return wholesalePriceFor(product, product.unit) !== null;
 }
 
-/** السعر الفعلي للوحدة حسب نوع السعر — القطاعي دائماً متاح */
-export function unitPriceFor(
-  product: { price_sell: number; price_wholesale?: number | null; unit?: string },
-  priceType: PriceType
-): number {
-  if (priceType === 'wholesale') {
-    return wholesalePriceFor(product, product.unit) ?? Number(product.price_sell) ?? 0;
-  }
-  return Number(product.price_sell) || 0;
-}
-
 export function priceTypeLabel(priceType: PriceType | null | undefined): string {
   return priceType === 'wholesale' ? 'جملة' : 'قطاعي';
 }
