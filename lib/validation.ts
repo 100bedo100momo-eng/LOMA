@@ -44,6 +44,10 @@ export const cartItemSchema = z.object({
   unit_price: priceSchema,
   amount: z.number().optional(),
   amount_mode: z.boolean().optional(),
+  /** نوع السعر — الافتراضي قطاعي (توافق مع الشاشات القديمة) */
+  price_type: z.enum(['retail', 'wholesale']).default('retail'),
+  /** وحدة البيع — اختيارية للتوافق، وتُتحقق على السيرفر مقابل وحدة المنتج */
+  unit: z.enum(['kg', 'piece']).optional(),
 });
 
 /** إنشاء بيع */
@@ -201,6 +205,8 @@ export const updateProductSchema = z.object({
   name: textSchema(100),
   unit: z.enum(['kg', 'piece']),
   price_sell: priceSchema,
+  /** سعر جملة اختياري: null/غائب = مسح السعر الحالي */
+  price_wholesale: priceSchema.nullable().optional(),
   price_cost: moneySchema,
   min_order: nonNegativeQtySchema,
   barcode: z.string().max(30).nullable().optional(),
@@ -221,6 +227,8 @@ export const createProductSchema = z.object({
   name: textSchema(100),
   unit: z.enum(['kg', 'piece']),
   price_sell: priceSchema,
+  /** سعر جملة اختياري: null/غائب = غير متاح */
+  price_wholesale: priceSchema.nullable().optional(),
   price_cost: moneySchema,
   min_order: nonNegativeQtySchema,
   barcode: z.string().max(30).nullable().optional(),

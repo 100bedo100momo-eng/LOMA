@@ -11,11 +11,16 @@ export interface Profile {
   active: boolean;
 }
 
+/** نوع السعر المختار لسطر البيع — القطاعي هو الافتراضي */
+export type PriceType = 'retail' | 'wholesale';
+
 export interface PosProduct {
   id: string;
   name: string;
   unit: 'kg' | 'piece';
   price_sell: number;
+  /** سعر الجملة الاختياري لوحدة الصنف نفسها — null/undefined = غير متاح */
+  price_wholesale?: number | null;
   stock: number;
   min_order: number;
   image_url: string | null;
@@ -84,6 +89,8 @@ export interface SaleItem {
   discount: number;
   returned_qty: number;
   amount_mode: boolean;
+  /** نوع السعر المحفوظ وقت البيع — السجلات القديمة قد تكون null (تُعامل كقطاعي) */
+  price_type?: PriceType | null;
 }
 
 export interface Payment {
@@ -99,6 +106,8 @@ export interface Product {
   barcode: string | null;
   unit: 'kg' | 'piece';
   price_sell: number;
+  /** سعر الجملة الاختياري (لكل وحدة البيع) — null = غير متاح */
+  price_wholesale?: number | null;
   price_cost: number;
   avg_cost: number;
   stock: number;
