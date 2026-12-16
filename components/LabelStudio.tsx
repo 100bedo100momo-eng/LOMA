@@ -292,7 +292,6 @@ export function LabelStudio({
 
   return (
     <div dir="rtl" className="label-page">
-      <style>{pageStyle}</style>
       <header className="label-top">
         <div>
           <span className="label-brand">LOMA / PRINT</span>
@@ -671,6 +670,7 @@ export function LabelStudio({
       {mounted &&
         createPortal(
           <div id="label-print-root" className="label-print-root" aria-hidden="true">
+            <style>{pageStyle}</style>
             {printPages.map((src, i) => (
               <div
                 className="label-print-page"
