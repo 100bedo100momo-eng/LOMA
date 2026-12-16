@@ -291,7 +291,7 @@ export function LabelStudio({
   const sizeLabel = `${dims.widthMm} × ${dims.heightMm} مم · ${orientationLabel(settings.orientation)}`;
 
   return (
-    <main dir="rtl" className="label-page">
+    <div dir="rtl" className="label-page">
       <style>{pageStyle}</style>
       <header className="label-top">
         <div>
@@ -683,6 +683,6 @@ export function LabelStudio({
           </div>,
           document.body
         )}
-    </main>
+    </div>
   );
 }
