@@ -40,6 +40,7 @@ import {
   createCollectionSchema,
   changePasswordSchema,
   settingsSchema,
+  printSettingsSchema,
   attendanceSessionSchema,
   attendanceSessionDeleteSchema,
   terminateEmployeeSchema,
@@ -62,6 +63,7 @@ import { shiftLabel, shiftPeriod, shiftPeriodFromHour } from './shifts';
 import { ActionError } from './errors';
 import type { Role } from './types';
 import { can, parseFeatures, parsePermissions, type PermKey } from './permissions';
+import { parsePrintSettings } from './label';
 import { getSettings } from './settings';
 import { z } from 'zod';
 
@@ -1047,6 +1049,33 @@ export async function saveSettingsAction(input: unknown) {
   revalidatePath('/', 'layout');
   revalidatePath('/settings');
   return { ok: true, permissions, features };
+}
+
+/**
+ * حفظ إعدادات الطباعة (المقاسات والاتجاه) في app_settings.
+ * متاح للمالك وأمين المخزن لأن الطباعة من مهام التشغيل، مع تحقق كامل
+ * من المقاسات (10..300 مم) وحد أقصى 20 مقاسًا.
+ */
+export async function savePrintSettingsAction(input: unknown) {
+  const parsed = printSettingsSchema.parse(input);
+  const settings = parsePrintSettings(parsed);
+  const { userId, name } = await checkRole(['owner', 'storekeeper']);
+
+  const { error } = await supabaseAdmin.from('app_settings').upsert(
+    {
+      key: 'print',
+      value: settings as unknown as never,
+      updated_by: userId,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'key' }
+  );
+  if (error) throw new ActionError(error.message || 'فشل حفظ إعدادات الطباعة');
+
+  await audit(userId, name, 'print_settings_update', 'app_settings', null, { print: settings });
+  revalidatePath('/qr-studio');
+  revalidatePath('/settings');
+  return { ok: true, settings };
 }
 
 /* ============================================================================

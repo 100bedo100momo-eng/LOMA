@@ -304,6 +304,22 @@ export const settingsSchema = z.object({
   features: z.record(z.string(), z.boolean()).optional().default({}),
 });
 
+/** مقاس ليبل — كل المقاسات بالمليمتر (10..300) */
+export const labelSizeSchema = z.object({
+  id: z.string().trim().min(1).max(40),
+  name: z.string().trim().min(1).max(40),
+  widthMm: z.coerce.number().min(10, 'أصغر مقاس 10 مم').max(300, 'أكبر مقاس 300 مم'),
+  heightMm: z.coerce.number().min(10, 'أصغر مقاس 10 مم').max(300, 'أكبر مقاس 300 مم'),
+});
+
+/** إعدادات الطباعة: المقاس الافتراضي + الاتجاه + المقاسات المضافة */
+export const printSettingsSchema = z.object({
+  version: z.literal(1).optional(),
+  defaultSizeId: z.string().trim().min(1).max(40),
+  orientation: z.enum(['portrait', 'landscape']),
+  sizes: z.array(labelSizeSchema).min(1, 'لازم يكون فيه مقاس واحد').max(20, 'الحد الأقصى 20 مقاس'),
+});
+
 /* ===== المرتجعات (للمخزون / هالك) ===== */
 export const registerReturnSchema = z.object({
   sale_id: z.string().uuid().nullable().optional(),

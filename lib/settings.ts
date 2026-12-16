@@ -8,10 +8,12 @@ import {
   type FeatureFlags,
   type PermissionMap,
 } from './permissions';
+import { parsePrintSettings, type PrintSettings } from './label';
 
 export interface AppSettings {
   permissions: PermissionMap;
   features: FeatureFlags;
+  print: PrintSettings;
 }
 
 /**
@@ -22,15 +24,24 @@ export const getSettings = cache(async (): Promise<AppSettings> => {
   try {
     const { data, error } = await supabaseServer.from('app_settings').select('key, value');
     if (error || !data) {
-      return { permissions: DEFAULT_PERMISSIONS, features: DEFAULT_FEATURES };
+      return {
+        permissions: DEFAULT_PERMISSIONS,
+        features: DEFAULT_FEATURES,
+        print: parsePrintSettings(null),
+      };
     }
     const map = new Map<string, unknown>();
     (data as { key: string; value: unknown }[]).forEach((row) => map.set(row.key, row.value));
     return {
       permissions: parsePermissions(map.get('permissions')),
       features: parseFeatures(map.get('features')),
+      print: parsePrintSettings(map.get('print')),
     };
   } catch {
-    return { permissions: DEFAULT_PERMISSIONS, features: DEFAULT_FEATURES };
+    return {
+      permissions: DEFAULT_PERMISSIONS,
+      features: DEFAULT_FEATURES,
+      print: parsePrintSettings(null),
+    };
   }
 });
