@@ -4,6 +4,7 @@ import { getSettings } from '@/lib/settings';
 import { supabaseServer } from '@/lib/supabase/server';
 import { SettingsForm } from '@/components/SettingsForm';
 import { formatDateTime, formatMoney, todayEgypt } from '@/lib/format';
+import { orientationLabel } from '@/lib/label';
 
 export const metadata = { title: 'الإعدادات — لوما' };
 export const dynamic = 'force-dynamic';
@@ -27,6 +28,7 @@ const ACTION_LABEL: Record<string, string> = {
   product_update: 'تعديل منتج',
   product_archive: 'أرشفة منتج',
   settings_update: 'تعديل الإعدادات',
+  print_settings_update: 'تعديل إعدادات الطباعة',
   shift_open: 'فتح وردية',
   shift_close: 'إغلاق وردية',
   customer_create: 'عميل جديد',
@@ -114,6 +116,31 @@ export default async function SettingsPage() {
         </div>
         <Link href="/users" className="btn-ghost border border-olive-200 !py-2 text-xs dark:border-olive-800">
           إدارة المستخدمين ←
+        </Link>
+      </div>
+
+      {/* إعدادات الطباعة */}
+      <div className="card flex flex-wrap items-center justify-between gap-3 p-4">
+        <div>
+          <h2 className="text-sm font-bold text-olive-800 dark:text-olive-50">
+            🖨️ إعدادات الطباعة والليبلات
+          </h2>
+          <p className="mt-1 text-[11px] text-olive-500 dark:text-olive-400">
+            المقاس الافتراضي{' '}
+            <strong className="text-olive-700 dark:text-olive-200">
+              {settings.print.sizes.find((s) => s.id === settings.print.defaultSizeId)?.name ??
+                settings.print.sizes[0]?.name ??
+                '54×86 مم'}
+            </strong>{' '}
+            · {orientationLabel(settings.print.orientation)} · {settings.print.sizes.length} مقاس محفوظ.
+            المعاينة والطباعة وZPL تستخدم نفس الإعدادات.
+          </p>
+        </div>
+        <Link
+          href="/qr-studio?tab=settings"
+          className="btn-ghost border border-olive-200 !py-2 text-xs dark:border-olive-800"
+        >
+          فتح إعدادات الطباعة ←
         </Link>
       </div>
 
