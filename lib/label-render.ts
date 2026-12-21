@@ -29,7 +29,7 @@ export interface RenderResult {
   overflow: string[];
 }
 
-interface BarcodeBars {
+export interface BarcodeBars {
   width: number;
   height: number;
   bars: { x: number; w: number }[];
@@ -38,7 +38,7 @@ interface BarcodeBars {
 const barcodeCache = new Map<string, BarcodeBars | null>();
 
 /** Code128 من bwip-js → أعمدة قابلة للرسم مباشرة (بدون صور أو SVG في DOM) */
-function barcodeBars(value: string): BarcodeBars | null {
+export function barcodeBars(value: string): BarcodeBars | null {
   const key = value || '';
   if (barcodeCache.has(key)) return barcodeCache.get(key) ?? null;
   try {
