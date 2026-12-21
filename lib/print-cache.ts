@@ -1,7 +1,9 @@
 /** نسخة محلية من إعدادات الطباعة — تجعل الليبل يعمل بدون شبكة بعد فتحه */
 import { parsePrintSettings, type PrintSettings } from './label';
 
-const STORAGE_KEY = 'loma.print-settings.v1';
+// v2 بعد إضافة ملف الطابعة. نقرأ v1 ونرحّلها تلقائيًا ونحتفظ بها للرجوع.
+const STORAGE_KEY = 'loma.print-settings.v2';
+const LEGACY_KEY = 'loma.print-settings.v1';
 
 export interface CachedPrintSettings {
   settings: PrintSettings;
@@ -9,17 +11,30 @@ export interface CachedPrintSettings {
   pending: boolean;
 }
 
-export function readCachedPrintSettings(): CachedPrintSettings | null {
-  if (typeof window === 'undefined') return null;
+function parseCached(raw: string | null): CachedPrintSettings | null {
+  if (!raw) return null;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<CachedPrintSettings>;
     return {
       settings: parsePrintSettings(parsed.settings),
       savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : 0,
       pending: Boolean(parsed.pending),
     };
+  } catch {
+    return null;
+  }
+}
+
+export function readCachedPrintSettings(): CachedPrintSettings | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const current = parseCached(window.localStorage.getItem(STORAGE_KEY));
+    if (current) return current;
+    const legacy = parseCached(window.localStorage.getItem(LEGACY_KEY));
+    if (!legacy) return null;
+    // ترحيل صامت: v1 → v2 في نفس الجهاز
+    writeCachedPrintSettings(legacy.settings, legacy.pending);
+    return legacy;
   } catch {
     return null;
   }

@@ -1,0 +1,227 @@
+/* صفحة الطباعة فقط: كل ما في المستند هو صفحات الليبل (+ شريط لا يُطبع) */
+@page {
+  size: 54mm 86mm;
+  margin: 0;
+}
+
+.labels-print-body {
+  min-height: 100vh;
+  background: #eef2ea;
+}
+
+.print-shell {
+  min-height: 100vh;
+  padding: 18px;
+  box-sizing: border-box;
+}
+
+.print-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  max-width: 1100px;
+  margin: 0 auto 14px;
+  padding: 12px 14px;
+  border: 1px solid #dce4d9;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 5px 18px #1b2b1c14;
+}
+
+.print-toolbar strong {
+  display: block;
+  color: #315137;
+  font-size: 14px;
+}
+
+.print-toolbar small {
+  display: block;
+  color: #7a8b7a;
+  font-size: 11px;
+}
+
+.print-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.print-button {
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 10px;
+  background: #2f6b3f;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.print-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.print-button.secondary {
+  border: 1px solid #dce4d9;
+  background: #fff;
+  color: #3e5d45;
+}
+
+.print-status {
+  max-width: 1100px;
+  margin: 0 auto 12px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: #fff;
+  color: #59705c;
+  font-size: 12px;
+}
+
+.print-status.error {
+  border: 1px solid #f1c2b8;
+  background: #fff4f1;
+  color: #a33828;
+}
+
+.print-status.sent {
+  border: 1px solid #cfe0ca;
+  background: #f1f8ef;
+  color: #33583a;
+}
+
+.print-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+/* المقاس بالمليمتر الفعلي: 1 CSS mm = 1 printed mm عند Scale 100% */
+.print-page {
+  position: relative;
+  width: var(--loma-label-w);
+  height: var(--loma-label-h);
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 12px 30px #17251b24;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.print-page img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: fill;
+  transform: translate(var(--loma-offset-x), var(--loma-offset-y));
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.print-page.html-test {
+  box-sizing: border-box;
+  border: 1mm solid #111;
+}
+
+.print-page .html-square {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 20mm;
+  height: 20mm;
+  background: #111;
+}
+
+.print-page .html-text {
+  position: absolute;
+  top: 24mm;
+  left: 24mm;
+  right: 2mm;
+  color: #111;
+  font-family: Arial, sans-serif;
+  font-size: 4mm;
+  font-weight: 800;
+  line-height: 1.25;
+  direction: ltr;
+  text-align: right;
+}
+
+.print-page .html-text small {
+  display: block;
+  font-size: 2.6mm;
+  font-weight: 600;
+}
+
+.print-hint {
+  max-width: 1100px;
+  margin: 14px auto 0;
+  color: #7c8b7d;
+  font-size: 11px;
+  line-height: 1.8;
+  text-align: center;
+}
+
+@media print {
+  /* override قاعدة الإيصال العامة body * visibility:hidden إن وُجدت */
+  html body * {
+    visibility: visible !important;
+  }
+
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+
+  .print-shell {
+    padding: 0 !important;
+    min-height: 0 !important;
+  }
+
+  .print-toolbar,
+  .print-status,
+  .print-hint {
+    display: none !important;
+  }
+
+  .print-stage {
+    display: block !important;
+  }
+
+  .print-page {
+    width: var(--loma-label-w) !important;
+    height: var(--loma-label-h) !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: hidden !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-page.html-test {
+    border: 1mm solid #111 !important;
+    box-sizing: border-box !important;
+  }
+
+  .print-page:not(:last-child) {
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .print-page img {
+    width: 100% !important;
+    height: 100% !important;
+  }
+}
