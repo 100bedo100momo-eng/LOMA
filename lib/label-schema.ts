@@ -66,6 +66,12 @@ export const labelJobSchema = z
     orientation: labelOrientationSchema,
     data: labelDataSchema.optional(),
     value: z.string().trim().max(40).optional(),
+    /** لقطة PNG جاهزة (data URL) — تُعاد استخدامها مباشرة وتسمح بالطباعة أوفلاين */
+    png: z
+      .string()
+      .regex(/^data:image\/png;base64,/, 'لقطة الطباعة يجب أن تكون PNG')
+      .max(4_000_000)
+      .optional(),
     /** لقطة من ملف الطابعة وقت إنشاء المهمة */
     printer: printerProfileSchema,
   })

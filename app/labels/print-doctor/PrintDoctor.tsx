@@ -107,8 +107,26 @@ export function PrintDoctor({ initialSettings }: { initialSettings: PrintSetting
     };
   }, [dims.widthMm, dims.heightMm]);
 
-  const openJob = (kind: LabelJobKind, count = copies) => {
+  const openJob = async (kind: LabelJobKind, count = copies) => {
     try {
+      // لقطة PNG مرسومة هنا — تُعاد استخدامها كما هي وتعمل أوفلاين
+      let png: string | undefined;
+      if (kind === 'doctor' || kind === 'ruler' || kind === 'barcode') {
+        await Promise.race([
+          document.fonts.ready,
+          new Promise((resolve) => window.setTimeout(resolve, 2500)),
+        ]);
+        const canvas = document.createElement('canvas');
+        renderTestSheet(canvas, kind, {
+          widthMm: dims.widthMm,
+          heightMm: dims.heightMm,
+          dpi: 300,
+          dateLabel: new Date().toLocaleDateString('en-GB'),
+          sizeLabel: `${dims.widthMm}×${dims.heightMm} مم`,
+          value: TEST_VALUE,
+        });
+        png = canvas.toDataURL('image/png');
+      }
       const id = createPrintJob({
         kind,
         copies: count,
@@ -117,6 +135,7 @@ export function PrintDoctor({ initialSettings }: { initialSettings: PrintSetting
         orientation: settings.orientation,
         printer: settings.printer,
         value: TEST_VALUE,
+        png,
       });
       logPrint('doctor', 'print-click', { kind, id, copies: count });
       setLastPrintEngine({

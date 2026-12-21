@@ -128,6 +128,29 @@ export function PrintDocument({ jobId, auto }: { jobId: string; auto: boolean })
         return;
       }
 
+      // لقطة جاهزة من الاستوديو — نفس الصورة بالضبط، بلا إعادة رسم
+      if (job.png) {
+        const probe = new Image();
+        probe.src = job.png;
+        try {
+          if (typeof probe.decode === 'function') await probe.decode();
+        } catch {
+          // الخطوة التالية تتحقق من naturalWidth
+        }
+        if (cancelled) return;
+        if (probe.naturalWidth === 0) throw new Error('لقطة الطباعة فارغة (naturalWidth=0).');
+        setInfo({ widthPx: probe.naturalWidth, heightPx: probe.naturalHeight, dpi: 300, overflow: [] });
+        setPages(Array.from({ length: job.copies }, () => job.png as string));
+        logPrint('print-route', 'image-reused', {
+          kind: job.kind,
+          widthPx: probe.naturalWidth,
+          heightPx: probe.naturalHeight,
+          copies: job.copies,
+          bytes: (job.png as string).length,
+        });
+        return;
+      }
+
       const canvas = document.createElement('canvas');
       if (job.kind === 'label') {
         if (!job.data) throw new Error('بيانات الليبل غير موجودة.');

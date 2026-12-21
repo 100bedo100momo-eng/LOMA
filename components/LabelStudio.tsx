@@ -27,6 +27,7 @@ import {
 } from '@/lib/label';
 import { loadLabelLogo, renderLabel } from '@/lib/label-render';
 import { canvasToMonochrome } from '@/lib/label-raster';
+import { renderTestSheet } from '@/lib/label-tests';
 import { createPrintJob, openPrintPage, printPageUrl, type LabelJobKind } from '@/lib/label-job';
 import { readCachedPrintSettings, writeCachedPrintSettings } from '@/lib/print-cache';
 import { isChecklistConfirmed } from '@/lib/print-checklist';
@@ -283,6 +284,7 @@ export function LabelStudio({
         orientation: settings.orientation,
         printer: settings.printer,
         data,
+        png: previewUrl || undefined,
       });
       logPrint('studio', 'print-click', {
         id,
@@ -349,8 +351,26 @@ export function LabelStudio({
   const updatePrinter = (patch: Partial<PrinterProfile>) =>
     setSettings((prev) => ({ ...prev, printer: { ...prev.printer, ...patch } }));
 
-  const launchTestJob = (kind: LabelJobKind, count = 1) => {
+  const launchTestJob = async (kind: LabelJobKind, count = 1) => {
     try {
+      // اللقطة تُرسم مرة واحدة هنا ثم تُعاد استخدامها في صفحة الطباعة (وتعمل أوفلاين)
+      let png: string | undefined;
+      if (kind === 'doctor' || kind === 'ruler' || kind === 'barcode') {
+        await Promise.race([
+          document.fonts.ready,
+          new Promise((resolve) => window.setTimeout(resolve, 2500)),
+        ]);
+        const canvas = document.createElement('canvas');
+        renderTestSheet(canvas, kind, {
+          widthMm: dims.widthMm,
+          heightMm: dims.heightMm,
+          dpi: 300,
+          dateLabel: formatLabelDate(new Date().toISOString().slice(0, 10)),
+          sizeLabel: `${dims.widthMm}×${dims.heightMm} مم`,
+          value: '6224000000001',
+        });
+        png = canvas.toDataURL('image/png');
+      }
       const id = createPrintJob({
         kind,
         copies: count,
@@ -359,6 +379,7 @@ export function LabelStudio({
         orientation: settings.orientation,
         printer: settings.printer,
         value: '6224000000001',
+        png,
       });
       logPrint('studio', 'test-print-click', { kind, id });
       setLastPrintEngine({
