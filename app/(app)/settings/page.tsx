@@ -133,15 +133,30 @@ export default async function SettingsPage() {
                 '54×86 مم'}
             </strong>{' '}
             · {orientationLabel(settings.print.orientation)} · {settings.print.sizes.length} مقاس محفوظ.
-            المعاينة والطباعة وZPL تستخدم نفس الإعدادات.
+            الطابعة: <strong className="text-olive-700 dark:text-olive-200">
+              {settings.print.printer.printerName || 'غير محددة'}
+            </strong>{' '}
+            · {settings.print.printer.dpi} DPI · {settings.print.printer.commandLanguage.toUpperCase()}.
+          </p>
+          <p className="mt-1 text-[11px] text-olive-500 dark:text-olive-400">
+            الطباعة الافتراضية Raster عبر تعريف Windows. لو الورق لا يخرج، ابدأ من «طبيب الطباعة» ثم
+            سلّم الاختبار T0→T5.
           </p>
         </div>
-        <Link
-          href="/qr-studio?tab=settings"
-          className="btn-ghost border border-olive-200 !py-2 text-xs dark:border-olive-800"
-        >
-          فتح إعدادات الطباعة ←
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href="/labels/print-doctor"
+            className="btn-ghost border border-olive-200 !py-2 text-xs dark:border-olive-800"
+          >
+            🩺 طبيب الطباعة ←
+          </Link>
+          <Link
+            href="/qr-studio?tab=settings"
+            className="btn-ghost border border-olive-200 !py-2 text-xs dark:border-olive-800"
+          >
+            فتح إعدادات الطباعة ←
+          </Link>
+        </div>
       </div>
 
       {/* الحضور */}

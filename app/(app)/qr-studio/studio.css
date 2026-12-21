@@ -445,64 +445,184 @@
   gap: 8px;
   margin-top: 18px;
 }
-.label-print-root {
-  display: none;
-}
 
-@media (max-width: 900px) {
-  .label-page {
-    padding: 10px;
-  }
-  .label-grid,
-  .label-settings-grid {
-    grid-template-columns: 1fr;
-  }
-  .label-top {
-    padding: 16px;
-  }
-  .label-top h1 {
-    font-size: 20px;
-  }
-  .label-work-head {
-    flex-direction: column;
+
+/* ===== حالات الطباعة/المعايرة ===== */
+.label-preview-wrap {
+  position: relative;
+}
+.label-preview-busy {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: #ffffffd9;
+  color: #58705c;
+  font-size: 10px;
+  font-weight: 700;
+  box-shadow: 0 3px 12px #1b2b1c1a;
+}
+.label-spin {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid #ffffff66;
+  border-top-color: #ffffff;
+  border-radius: 50%;
+  animation: loma-label-spin 0.7s linear infinite;
+}
+.label-spin.dark {
+  border-color: #54734d33;
+  border-top-color: #54734d;
+}
+@keyframes loma-label-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
-
-@media print {
-  html,
-  body {
-    margin: 0 !important;
-    padding: 0 !important;
-    background: #fff !important;
+@media (prefers-reduced-motion: reduce) {
+  .label-spin {
+    animation: none;
   }
-  /* الـ portal مباشرة في body — نخفي كل شيء آخر بدل visibility
-     حتى لا تتكوّن صفحات فارغة من واجهة التطبيق */
-  body > *:not(#label-print-root) {
-    display: none !important;
+}
+.label-print.sent {
+  background: #33583a;
+}
+.label-print.preparing {
+  background: #54734d;
+}
+.label-toast {
+  position: fixed;
+  bottom: 22px;
+  left: 22px;
+  z-index: 80;
+  padding: 10px 15px;
+  border-radius: 10px;
+  background: #223a28;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 8px 24px #17251b40;
+  animation: loma-toast-in 160ms ease-out;
+}
+@keyframes loma-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
   }
-  #label-print-root {
-    display: block !important;
-    position: static !important;
-    margin: 0 !important;
-    padding: 0 !important;
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
-  .label-print-page {
-    position: relative;
-    overflow: hidden;
-    page-break-after: always;
-    break-after: page;
-    print-color-adjust: exact;
-    -webkit-print-color-adjust: exact;
+}
+@media (prefers-reduced-motion: reduce) {
+  .label-toast {
+    animation: none;
   }
-  .label-print-page:last-child {
-    page-break-after: auto;
-    break-after: auto;
-  }
-  .label-print-page img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    print-color-adjust: exact;
-    -webkit-print-color-adjust: exact;
-  }
+}
+.label-printer-panel {
+  margin-top: 16px;
+}
+.label-profile-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: flex-start;
+}
+.label-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.label-printer-panel label {
+  display: block;
+  margin: 6px 0 2px;
+  color: #58705c;
+  font-size: 11px;
+  font-weight: 700;
+}
+.label-printer-panel input,
+.label-printer-panel select {
+  width: 100%;
+  padding: 8px 9px;
+  border: 1px solid #dce4d9;
+  border-radius: 8px;
+  background: #f8faf7;
+  color: #203329;
+  font-size: 12px;
+}
+.label-calibration,
+.label-bridge,
+.label-ladder {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid #edf0eb;
+}
+.label-calibration h3,
+.label-bridge h3,
+.label-ladder h3 {
+  margin: 0 0 8px;
+  color: #315137;
+  font-size: 13px;
+  font-weight: 800;
+}
+.label-stepper {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  color: #58705c;
+  font-size: 11px;
+  font-weight: 700;
+}
+.label-stepper input {
+  width: 76px;
+  text-align: center;
+  direction: ltr;
+}
+.label-stepper button {
+  padding: 6px 9px;
+  border: 1px solid #dce4d9;
+  border-radius: 7px;
+  background: #fff;
+  color: #3e5d45;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.label-inline-check {
+  display: flex !important;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px !important;
+  font-size: 12px !important;
+  color: #315137 !important;
+}
+.label-inline-check input {
+  width: auto;
+}
+.label-page kbd {
+  padding: 1px 5px;
+  border: 1px solid #dce4d9;
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: #f8faf7;
+  color: #315137;
+  font-family: inherit;
+  font-size: 10px;
+}
+.label-page code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #f2f7f0;
+  color: #315137;
+  font-size: 10px;
+  direction: ltr;
 }
