@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { printerProfileSchema } from './label-schema';
 
 /**
  * مخططات التحقق (zod) — تُطبق على السيرفر في Server Actions و Route Handlers.
@@ -312,12 +313,17 @@ export const labelSizeSchema = z.object({
   heightMm: z.coerce.number().min(10, 'أصغر مقاس 10 مم').max(300, 'أكبر مقاس 300 مم'),
 });
 
-/** إعدادات الطباعة: المقاس الافتراضي + الاتجاه + المقاسات المضافة */
+/**
+ * إعدادات الطباعة: المقاس الافتراضي + الاتجاه + المقاسات + ملف الطابعة.
+ * نقبل version 1 القديمة (بدون printer) ونرحّلها في parsePrintSettings،
+ * حتى يظل صف app_settings القديم مقروءًا بدون migration.
+ */
 export const printSettingsSchema = z.object({
-  version: z.literal(1).optional(),
+  version: z.union([z.literal(1), z.literal(2)]).optional(),
   defaultSizeId: z.string().trim().min(1).max(40),
   orientation: z.enum(['portrait', 'landscape']),
   sizes: z.array(labelSizeSchema).min(1, 'لازم يكون فيه مقاس واحد').max(20, 'الحد الأقصى 20 مقاس'),
+  printer: printerProfileSchema.optional(),
 });
 
 /* ===== المرتجعات (للمخزون / هالك) ===== */

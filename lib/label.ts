@@ -25,12 +25,61 @@ export interface LabelSize {
   heightMm: number;
 }
 
+export type LabelDpi = 203 | 300;
+export type CommandLanguage = 'tspl' | 'zpl' | 'raster';
+export type MediaType = 'direct-thermal' | 'thermal-transfer';
+export type SensorType = 'gap' | 'black-mark' | 'continuous';
+
+/**
+ * عقد الطابعة — نفس فكرة BarTender: المقاس الفعلي والـ DPI ولغة الأوامر
+ * ونوع الوسائط والحساس والإزاحات جزء من إعداد الطباعة، لا افتراضات في الكود.
+ */
+export interface PrinterProfile {
+  printerName: string;
+  model: string;
+  dpi: LabelDpi;
+  commandLanguage: CommandLanguage;
+  mediaType: MediaType;
+  sensorType: SensorType;
+  darkness: number;
+  speed: number;
+  offsetXMm: number;
+  offsetYMm: number;
+  gapMm: number;
+  printableWidthMm: number;
+  /** محرك الأوامر الخام اختياري — المتصفح يظل المحرك الأساسي */
+  rawBridgeEnabled: boolean;
+  /** عنوان الجسر المحلي على نفس اللابتوب (لا يوجد سر في حزمة العميل) */
+  bridgeUrl: string;
+}
+
 export interface PrintSettings {
-  version: 1;
+  version: 2;
   defaultSizeId: string;
   orientation: LabelOrientation;
   sizes: LabelSize[];
+  printer: PrinterProfile;
 }
+
+export const DEFAULT_PRINTER_PROFILE: PrinterProfile = {
+  printerName: '',
+  model: '',
+  // 203dpi هو الأكثر شيوعًا في طابعات الليبل المكتبية، لكنه قابل للتغيير.
+  dpi: 203,
+  // لا نفترض ZPL: معظم Xprinter يتكلم TSPL. نبدأ بالـ raster الآمن.
+  commandLanguage: 'raster',
+  mediaType: 'direct-thermal',
+  sensorType: 'gap',
+  darkness: 8,
+  speed: 4,
+  offsetXMm: 0,
+  offsetYMm: 0,
+  // قيمة قابلة للضبط — تُأكَّد من فجوة الورق الفعلية عند المعايرة.
+  gapMm: 2,
+  printableWidthMm: 54,
+  rawBridgeEnabled: false,
+  bridgeUrl: 'http://127.0.0.1:17801',
+};
 
 /** المقاس الثابت الافتراضي — 54 × 86 مم */
 export const DEFAULT_LABEL_SIZE: LabelSize = {
@@ -41,10 +90,11 @@ export const DEFAULT_LABEL_SIZE: LabelSize = {
 };
 
 export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
-  version: 1,
+  version: 2,
   defaultSizeId: DEFAULT_LABEL_SIZE.id,
   orientation: 'portrait',
   sizes: [DEFAULT_LABEL_SIZE],
+  printer: DEFAULT_PRINTER_PROFILE,
 };
 
 export interface LabelData {
@@ -90,9 +140,60 @@ function makeSizeId(width: number, height: number, taken: Set<string>): string {
   return id;
 }
 
+function cleanText(value: unknown, max: number, fallback = ''): string {
+  return typeof value === 'string' ? value.trim().slice(0, max) : fallback;
+}
+
+function cleanInt(value: unknown, min: number, max: number, fallback: number): number {
+  const n = Math.round(cleanNumber(value, fallback));
+  return Number.isFinite(n) ? clamp(n, min, max) : fallback;
+}
+
+function cleanStep(value: unknown, fallback: number): number {
+  const n = cleanNumber(value, fallback);
+  return Number.isFinite(n) ? Math.round(clamp(n, -20, 20) * 2) / 2 : fallback;
+}
+
+/** تنقية ملف الطابعة مع ترحيل الإعدادات القديمة (version 1 بلا printer) */
+export function parsePrinterProfile(raw: unknown): PrinterProfile {
+  const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const dpi: LabelDpi = source.dpi === 300 ? 300 : 203;
+  const commandLanguage: CommandLanguage =
+    source.commandLanguage === 'tspl' || source.commandLanguage === 'zpl' ? source.commandLanguage : 'raster';
+  const mediaType: MediaType =
+    source.mediaType === 'thermal-transfer' ? 'thermal-transfer' : 'direct-thermal';
+  const sensorType: SensorType =
+    source.sensorType === 'black-mark' || source.sensorType === 'continuous'
+      ? source.sensorType
+      : 'gap';
+  const rawUrl = cleanText(source.bridgeUrl, 120, DEFAULT_PRINTER_PROFILE.bridgeUrl);
+  // الجسر محلي فقط — لا نقبل عنوانًا بعيدًا حتى لا يتحول لحل طباعة سحابي.
+  const bridgeUrl = /^http:\/\/(127\.0\.0\.1|localhost)(:\d{2,5})?\/?$/i.test(rawUrl)
+    ? rawUrl.replace(/\/$/, '')
+    : DEFAULT_PRINTER_PROFILE.bridgeUrl;
+  return {
+    printerName: cleanText(source.printerName, 80),
+    model: cleanText(source.model, 80),
+    dpi,
+    commandLanguage,
+    mediaType,
+    sensorType,
+    darkness: cleanInt(source.darkness, 0, 15, DEFAULT_PRINTER_PROFILE.darkness),
+    speed: cleanInt(source.speed, 1, 6, DEFAULT_PRINTER_PROFILE.speed),
+    offsetXMm: cleanStep(source.offsetXMm, 0),
+    offsetYMm: cleanStep(source.offsetYMm, 0),
+    gapMm: Math.round(clamp(cleanNumber(source.gapMm, DEFAULT_PRINTER_PROFILE.gapMm), 0, 10) * 10) / 10,
+    printableWidthMm:
+      Math.round(clamp(cleanNumber(source.printableWidthMm, DEFAULT_PRINTER_PROFILE.printableWidthMm), 10, 300) * 10) / 10,
+    rawBridgeEnabled: source.rawBridgeEnabled === true,
+    bridgeUrl,
+  };
+}
+
 /**
  * تنقية إعدادات الطباعة القادمة من قاعدة البيانات أو الواجهة.
  * أي قيمة تالفة ترجع للافتراضي بدل تعطيل الشاشة.
+ * version 1 (بدون printer) تُرحَّل تلقائيًا إلى version 2 بنفس المقاسات والاتجاه.
  */
 export function parsePrintSettings(raw: unknown): PrintSettings {
   const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
@@ -132,7 +233,13 @@ export function parsePrintSettings(raw: unknown): PrintSettings {
   const orientation: LabelOrientation =
     source.orientation === 'landscape' ? 'landscape' : 'portrait';
 
-  return { version: 1, defaultSizeId, orientation, sizes };
+  return {
+    version: 2,
+    defaultSizeId,
+    orientation,
+    sizes,
+    printer: parsePrinterProfile(source.printer),
+  };
 }
 
 /** المقاس الفعلي بعد تطبيق الاتجاه (العرض × الطول) */
@@ -409,13 +516,41 @@ export function buildLabelLayout(
 /* ZPL — نفس المقاس والاتجاه ونفس المستطيلات                                  */
 /* ========================================================================== */
 
-const ZPL_DOTS_PER_MM = 8; // 203 dpi
+export function dotsForMm(mm: number, dpi: number): number {
+  // ceil: طول الصفحة يجب أن يغطي الليبل كاملًا ولا يقصّ آخره.
+  // عند 203DPI يعطي 8 dots/mm بالضبط (54×86 = 432×688)، وعند 300DPI = 638×1016.
+  return Math.ceil(mm * (dpi / 25.4));
+}
+
+export function labelDotSize(
+  layout: Pick<LabelLayout, 'widthMm' | 'heightMm'>,
+  dpi: number
+): { widthDots: number; heightDots: number; dotsPerMm: number } {
+  const dotsPerMm = dpi / 25.4;
+  return {
+    widthDots: Math.max(1, Math.ceil(layout.widthMm * dotsPerMm)),
+    heightDots: Math.max(1, Math.ceil(layout.heightMm * dotsPerMm)),
+    dotsPerMm,
+  };
+}
 
 function zplEscape(value: string): string {
   return String(value || '')
     .replace(/[\^~\\]/g, ' ')
     .replace(/[\r\n]+/g, ' ')
     .trim();
+}
+
+function tsplEscape(value: string): string {
+  return String(value || '')
+    .replace(/["\\]/g, ' ')
+    .replace(/[\r\n]+/g, ' ')
+    .trim();
+}
+
+/** أرقام فقط لأوامر الباركود — لا نسمح لأي نص المستخدم أن يصبح أمرًا */
+function commandValue(value: string): string {
+  return String(value || '').replace(/[^0-9A-Za-z._-]/g, '').slice(0, 40);
 }
 
 function zplText(
@@ -433,20 +568,24 @@ function zplText(
 }
 
 /**
- * ZPL بنفس مقاس الليبل واتجاهه. الطابعات الحرارية أحادية اللون، لذلك
- * الأشرطة الملوّنة تظهر كتدرّج رمادي/أسود — المقاس والمحتوى والباركود
- * وQR هي نفسها في المعاينة والطباعة.
+ * ZPL بنفس مقاس الليبل واتجاهه ودقة الطابعة في الملف الشخصي.
+ * الطابعات الحرارية أحادية اللون، لذلك الأشرطة الملوّنة تظهر كتدرّج رمادي/أسود.
  */
-export function makeZpl(layout: LabelLayout): string {
-  const dpm = ZPL_DOTS_PER_MM;
-  const W = Math.round(layout.widthMm * dpm);
-  const H = Math.round(layout.heightMm * dpm);
+export function makeZpl(
+  layout: LabelLayout,
+  profile: Pick<PrinterProfile, 'dpi' | 'offsetXMm' | 'offsetYMm'> = DEFAULT_PRINTER_PROFILE
+): string {
+  const dpm = profile.dpi / 25.4;
+  const W = dotsForMm(layout.widthMm, profile.dpi);
+  const H = dotsForMm(layout.heightMm, profile.dpi);
+  const ox = dotsForMm(profile.offsetXMm, profile.dpi);
+  const oy = dotsForMm(profile.offsetYMm, profile.dpi);
   const parts: string[] = [
     '^XA',
     '^CI28',
     `^PW${W}`,
     `^LL${H}`,
-    '^LH0,0',
+    `^LH${ox},${oy}`,
     // الشريط الأخضر (أسود على الطابعة الحرارية)
     `^FO0,0^GB${W},${Math.round(layout.header.h * dpm)},${Math.round(layout.header.h * dpm)}^FS`,
     zplText(
@@ -460,7 +599,6 @@ export function makeZpl(layout: LabelLayout): string {
     `^FO${Math.round(layout.qr.x * dpm) - 4},${Math.round(layout.qr.y * dpm) - 4}^GB${Math.round(layout.qr.w * dpm) + 8},${Math.round(layout.qr.h * dpm) + 8},${Math.round(layout.qr.h * dpm) + 8},W^FS`,
     // QR داخل الهيدر
     `^FO${Math.round(layout.qr.x * dpm)},${Math.round(layout.qr.y * dpm)}^BQN,2,${layout.qr.w * dpm >= 95 ? 3 : 2}^FDLA,${zplEscape(layout.barcode.value)}^FS`,
-    // الاسم (قد يلتف على سطرين)
     zplText(layout.name.x * dpm, layout.name.y * dpm, layout.name.fontMm * dpm, layout.name.text, {
       widthDots: layout.name.w * dpm,
       lines: layout.name.maxLines,
@@ -519,7 +657,6 @@ export function makeZpl(layout: LabelLayout): string {
   const barHeight = Math.round(layout.barcode.bars.h * dpm);
   parts.push(
     `^FO${Math.round(layout.barcode.bars.x * dpm)},${Math.round(layout.barcode.bars.y * dpm)}^BY${moduleWidth},2.5,${barHeight}^BCN,${barHeight},N,N,N^FD${zplEscape(layout.barcode.value)}^FS`,
-    // الأرقام تحت الباركود كسطر مستقل واضح
     zplText(
       layout.barcode.digits.x * dpm,
       layout.barcode.digits.y * dpm,
@@ -532,10 +669,169 @@ export function makeZpl(layout: LabelLayout): string {
   return parts.join('\n');
 }
 
-/** أبعاد صفحة ZPL بالـ dots — للاختبار والعرض */
-export function zplPageSize(layout: LabelLayout): { widthDots: number; heightDots: number } {
-  return {
-    widthDots: Math.round(layout.widthMm * ZPL_DOTS_PER_MM),
-    heightDots: Math.round(layout.heightMm * ZPL_DOTS_PER_MM),
-  };
+/** أبعاد صفحة ZPL بالـ dots — مشتقة من dpi الملف الشخصي وليست ثابتة على 203 */
+export function zplPageSize(
+  layout: Pick<LabelLayout, 'widthMm' | 'heightMm'>,
+  dpi: number = DEFAULT_PRINTER_PROFILE.dpi
+): { widthDots: number; heightDots: number } {
+  const size = labelDotSize(layout, dpi);
+  return { widthDots: size.widthDots, heightDots: size.heightDots };
+}
+
+/**
+ * TSPL أصلي للعناصر اللاتينية والباركود/QR (اختبارات الجسر).
+ * الليبل العربي الكامل يُرسل كـ BITMAP من نفس canvas حتى لا نعتمد على خط عربي
+ * غير مضمون في firmware الطابعة.
+ */
+export function makeTspl(
+  layout: LabelLayout,
+  profile: Pick<
+    PrinterProfile,
+    'dpi' | 'darkness' | 'speed' | 'gapMm' | 'sensorType' | 'offsetXMm' | 'offsetYMm'
+  > = DEFAULT_PRINTER_PROFILE,
+  copies = 1
+): string {
+  const d = (mm: number) => dotsForMm(mm, profile.dpi);
+  const W = layout.widthMm.toFixed(1);
+  const H = layout.heightMm.toFixed(1);
+  const gap = profile.sensorType === 'continuous' ? 0 : profile.gapMm;
+  const value = commandValue(layout.barcode.value) || '0';
+  const qrCell = Math.max(2, Math.min(10, Math.round((layout.qr.w * profile.dpi) / 25.4 / 25)));
+  const barHeight = Math.max(20, d(layout.barcode.bars.h));
+  const lines: string[] = [
+    `SIZE ${W} mm,${H} mm`,
+    `GAP ${gap.toFixed(1)} mm,0 mm`,
+    'DIRECTION 0',
+    `REFERENCE ${d(profile.offsetXMm)},${d(profile.offsetYMm)}`,
+    `DENSITY ${Math.round(profile.darkness)}`,
+    `SPEED ${Math.round(profile.speed)}`,
+    'CLS',
+    `TEXT ${d(layout.brand.rect.x)},${d(layout.header.h * 0.25)},"0",0,1,1,"LOMA"`,
+  ];
+  if (layout.barcode.value) {
+    lines.push(
+      `BARCODE ${d(layout.barcode.bars.x)},${d(layout.barcode.bars.y)},"128",${barHeight},+0,0,2,4,"${value}"`,
+      `TEXT ${d(layout.barcode.digits.x)},${d(layout.barcode.bars.y + layout.barcode.bars.h + 0.5)},"0",0,1,1,"${value}"`
+    );
+  }
+  if (value) {
+    lines.push(`QRCODE ${d(layout.qr.x)},${d(layout.qr.y)},L,${qrCell},A,0,"${value}"`);
+  }
+  lines.push(`PRINT ${Math.max(1, Math.min(50, copies))},1`);
+  return lines.join('\n');
+}
+
+export interface MonochromeBitmap {
+  widthPx: number;
+  heightPx: number;
+  /** بكسلات 1-بت، MSB أولًا، 1 = أسود */
+  bytes: Uint8Array;
+}
+
+/**
+ * TSPL BITMAP لليبل كاملًا — نفس canvas ونفس المستطيلات، بدقة الملف الشخصي.
+ * هذه هي الطريقة الآمنة للعربي واللوجو على طابعات TSPL.
+ */
+export function makeTsplBitmap(
+  layout: LabelLayout,
+  profile: Pick<
+    PrinterProfile,
+    'dpi' | 'darkness' | 'speed' | 'gapMm' | 'sensorType' | 'offsetXMm' | 'offsetYMm'
+  >,
+  bitmap: MonochromeBitmap,
+  copies = 1
+): string {
+  const widthBytes = Math.ceil(bitmap.widthPx / 8);
+  const expected = widthBytes * bitmap.heightPx;
+  if (bitmap.bytes.length !== expected) {
+    throw new Error(`bitmap size mismatch: ${bitmap.bytes.length} != ${expected}`);
+  }
+  const gap = profile.sensorType === 'continuous' ? 0 : profile.gapMm;
+  const hex = Array.from(bitmap.bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return [
+    `SIZE ${layout.widthMm.toFixed(1)} mm,${layout.heightMm.toFixed(1)} mm`,
+    `GAP ${gap.toFixed(1)} mm,0 mm`,
+    'DIRECTION 0',
+    'REFERENCE 0,0',
+    `DENSITY ${Math.round(profile.darkness)}`,
+    `SPEED ${Math.round(profile.speed)}`,
+    'CLS',
+    `BITMAP 0,0,${widthBytes},${bitmap.heightPx},0,${hex}`,
+    `PRINT ${Math.max(1, Math.min(50, copies))},1`,
+  ].join('\n');
+}
+
+/** ZPL GFA bitmap — نفس فكرة TSPL BITMAP لكن لمن يختار ZPL */
+export function makeZplBitmap(
+  layout: LabelLayout,
+  profile: Pick<PrinterProfile, 'dpi' | 'offsetXMm' | 'offsetYMm'>,
+  bitmap: MonochromeBitmap,
+  copies = 1
+): string {
+  const widthBytes = Math.ceil(bitmap.widthPx / 8);
+  const expected = widthBytes * bitmap.heightPx;
+  if (bitmap.bytes.length !== expected) {
+    throw new Error(`bitmap size mismatch: ${bitmap.bytes.length} != ${expected}`);
+  }
+  const hex = Array.from(bitmap.bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return [
+    '^XA',
+    '^CI28',
+    `^PW${labelDotSize(layout, profile.dpi).widthDots}`,
+    `^LL${labelDotSize(layout, profile.dpi).heightDots}`,
+    `^LH${dotsForMm(profile.offsetXMm, profile.dpi)},${dotsForMm(profile.offsetYMm, profile.dpi)}`,
+    `^FO0,0^GFA,${expected},${widthBytes},${bitmap.heightPx},${hex}^FS`,
+    `^PQ${Math.max(1, Math.min(50, copies))}`,
+    '^XZ',
+  ].join('\n');
+}
+
+/**
+ * شيت خام ثابت للاختبار: إطار + مربع أسود + باركود + LOMA RAW TEST.
+ * لا يمر عبر المتصفح ولا يعتمد على صورة، فيكشف فورًا أي خطأ في تدفق الأوامر.
+ */
+export function makeRawTest(
+  widthMm: number,
+  heightMm: number,
+  profile: Pick<
+    PrinterProfile,
+    'dpi' | 'commandLanguage' | 'darkness' | 'speed' | 'gapMm' | 'sensorType' | 'offsetXMm' | 'offsetYMm'
+  >,
+  value = '6224000000001'
+): string {
+  const d = (mm: number) => dotsForMm(mm, profile.dpi);
+  const W = d(widthMm);
+  const H = d(heightMm);
+  const safe = commandValue(value) || '0';
+  if (profile.commandLanguage === 'zpl') {
+    return [
+      '^XA',
+      '^CI28',
+      `^PW${W}`,
+      `^LL${H}`,
+      `^LH${d(profile.offsetXMm)},${d(profile.offsetYMm)}`,
+      `^FO0,0^GB${W},${H},${d(1)}^FS`,
+      `^FO${d(2)},${d(2)}^GB${d(20)},${d(20)},${d(20)}^FS`,
+      `^FO${d(2)},${d(28)}^A0N,${Math.max(12, d(4))},${Math.max(12, d(4))}^FDLOMA RAW TEST^FS`,
+      `^FO${d(2)},${d(38)}^BY2,2,${Math.max(30, d(14))}^BCN,${Math.max(30, d(14))},N,N,N^FD${zplEscape(safe)}^FS`,
+      `^FO${d(2)},${Math.max(d(10), H - d(16))}^A0N,${Math.max(12, d(4))},${Math.max(12, d(4))}^FD${zplEscape(safe)}^FS`,
+      '^XZ',
+    ].join('\n');
+  }
+  const gap = profile.sensorType === 'continuous' ? 0 : profile.gapMm;
+  return [
+    `SIZE ${widthMm.toFixed(1)} mm,${heightMm.toFixed(1)} mm`,
+    `GAP ${gap.toFixed(1)} mm,0 mm`,
+    'DIRECTION 0',
+    `REFERENCE ${d(profile.offsetXMm)},${d(profile.offsetYMm)}`,
+    `DENSITY ${Math.round(profile.darkness)}`,
+    `SPEED ${Math.round(profile.speed)}`,
+    'CLS',
+    `BOX 0,0,${W - 1},${H - 1},${Math.max(1, d(1))}`,
+    `BAR ${d(2)},${d(2)},${d(20)},${d(20)}`,
+    `TEXT ${d(2)},${d(28)},"0",0,1,1,"LOMA RAW TEST"`,
+    `BARCODE ${d(2)},${d(38)},"128",${Math.max(30, d(14))},+0,0,2,4,"${safe}"`,
+    `TEXT ${d(2)},${Math.max(d(10), H - d(16))},"0",0,1,1,"${safe}"`,
+    'PRINT 1,1',
+  ].join('\n');
 }
