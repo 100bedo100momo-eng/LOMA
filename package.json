@@ -9,7 +9,8 @@
     "start": "next start",
     "lint": "next lint",
     "test": "node scripts/test-acceptance.mjs",
-    "seed": "node scripts/seed.mjs"
+    "seed": "node scripts/seed.mjs",
+    "print-bridge": "node scripts/print-bridge.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.7.0",

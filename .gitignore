@@ -31,3 +31,6 @@ next-env.d.ts
 image-search/
 # بيانات داخلية (تكاليف) — لا تُرفع
 scripts/local/
+
+# مخرجات الجسر المحلي (dry-run)
+print-jobs/
