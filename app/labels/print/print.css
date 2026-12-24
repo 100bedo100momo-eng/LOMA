@@ -1,16 +1,11 @@
-/* صفحة الطباعة فقط: كل ما في المستند هو صفحات الليبل (+ شريط لا يُطبع) */
-@page {
-  size: 54mm 86mm;
-  margin: 0;
-}
+/* صفحة الطباعة فقط: كل ما في المستند هو صفحات الليبل (+ شريط لا يُطبع).
+   لا يوجد @page ثابت هنا — مقاس الصفحة يأتي من المهمة (PrintDocument) ومن buildPrintBlobHtml. */
 
 .labels-print-body {
-  min-height: 100vh;
   background: #eef2ea;
 }
 
 .print-shell {
-  min-height: 100vh;
   padding: 18px;
   box-sizing: border-box;
 }
@@ -182,9 +177,22 @@
     background: #fff !important;
   }
 
+  html,
+  body,
+  .labels-print-body,
+  .print-shell {
+    min-height: 0 !important;
+    height: auto !important;
+  }
+
   .print-shell {
     padding: 0 !important;
-    min-height: 0 !important;
+  }
+
+  /* دوران 180° لو الطابعة تطبع مقلوبة — على الصفحة كلها ومركزها، بدون تغيير المقاس */
+  .print-page[data-rotate='180'] {
+    transform: rotate(180deg);
+    transform-origin: center center;
   }
 
   .print-toolbar,

@@ -7,6 +7,8 @@ import { ActionError } from '@/lib/errors';
 import {
   DEFAULT_LABEL_SIZE,
   DEFAULT_PRINT_SETTINGS,
+  MAX_SAFE_OFFSET_MM,
+  SECOND_LABEL_SIZE,
   buildLabelLayout,
   formatLabelDate,
   labelDimensions,
@@ -16,6 +18,7 @@ import {
   makeZplBitmap,
   orientationLabel,
   parsePrintSettings,
+  preflightPrint,
   zplPageSize,
   type CommandLanguage,
   type LabelData,
@@ -257,17 +260,30 @@ export function LabelStudio({
       : '';
 
   const copyCount = Math.min(50, Math.max(1, Math.round(Number(copies) || 1)));
-  const canPrint = blocked.length === 0 && Boolean(previewUrl);
 
-  const warnings = useMemo(() => {
-    const list = [...overflow];
-    if (dims.widthMm > settings.printer.printableWidthMm + 0.05) {
-      list.push(
-        `عرض الليبل ${dims.widthMm} مم أكبر من عرض رأس الطباعة المحفوظ (${settings.printer.printableWidthMm} مم) — قد يُقطع. عدّل العرض في ملف الطابعة أو استخدم الاتجاه بالطول.`
-      );
-    }
-    return Array.from(new Set(list));
-  }, [overflow, dims.widthMm, settings.printer.printableWidthMm]);
+  /** فحص ما قبل الطباعة: المقاس المحفوظ، الإزاحة، عرض الرأس، والعناصر خارج الإطار */
+  const preflight = useMemo(() => {
+    const savedSize =
+      savedSettings.sizes.find((s) => s.id === savedSettings.defaultSizeId) ?? savedSettings.sizes[0] ?? null;
+    return preflightPrint({
+      jobWidthMm: dims.widthMm,
+      jobHeightMm: dims.heightMm,
+      savedWidthMm: savedSize?.widthMm ?? null,
+      savedHeightMm: savedSize?.heightMm ?? null,
+      savedOrientation: savedSettings.orientation,
+      dirty: false,
+      offsetXMm: settings.printer.offsetXMm,
+      offsetYMm: settings.printer.offsetYMm,
+      printableWidthMm: settings.printer.printableWidthMm,
+      overflow: [],
+    });
+  }, [dims.widthMm, dims.heightMm, savedSettings, settings.printer.offsetXMm, settings.printer.offsetYMm, settings.printer.printableWidthMm]);
+
+  const canPrint = blocked.length === 0 && preflight.blockers.length === 0 && Boolean(previewUrl);
+
+  // عرض الليبل > عرض الرأس صار «منع طباعة» في preflight (لا تحذير فقط)
+  const warnings = useMemo(() => [...new Set(overflow)], [overflow]);
+
 
   /** فتح صفحة طباعة مستقلة — مهمة قصيرة العمر في localStorage، بلا طلب سيرفر */
   const launchPrint = useCallback(() => {
@@ -288,16 +304,18 @@ export function LabelStudio({
       });
       logPrint('studio', 'print-click', {
         id,
+        path: 'chrome-raster',
         copies: copyCount,
         widthMm: dims.widthMm,
         heightMm: dims.heightMm,
+        rotate180: settings.printer.rotate180,
         printer: settings.printer.printerName || '(default)',
       });
       setLastPrintEngine({
         engine: 'raster',
         at: Date.now(),
         printer: settings.printer.printerName || '(default)',
-        detail: `label · ${dims.widthMm}×${dims.heightMm}mm · ${copyCount} نسخة`,
+        detail: `label · ${dims.widthMm}×${dims.heightMm}mm · ${copyCount} نسخة · ${settings.printer.rotate180 ? 'مقلوب 180°' : 'عادي'} · مسار: Chrome raster`,
       });
       setLastEngine(getLastPrintEngine());
       if (!openPrintPage(id, true)) {
@@ -320,6 +338,11 @@ export function LabelStudio({
   }, [canPrint, copyCount, dims.widthMm, dims.heightMm, settings.orientation, settings.printer, data]);
 
   const handlePrint = useCallback(() => {
+    if (preflight.blockers.length > 0) {
+      setMessage('الطباعة متوقفة — صحّح الأسباب الموضحة تحت المعاينة أولًا.');
+      logPrint('studio', 'preflight-blocked', { blockers: preflight.blockers });
+      return;
+    }
     if (!canPrint) {
       setMessage('أكمل البيانات المطلوبة قبل الطباعة.');
       return;
@@ -334,7 +357,7 @@ export function LabelStudio({
       return;
     }
     launchPrint();
-  }, [canPrint, warnings, launchPrint]);
+  }, [canPrint, warnings, launchPrint, preflight.blockers]);
 
   // اختصار الكاشير: Ctrl+P / Cmd+P يفتح مسار الطباعة الصحيح بدل طباعة واجهة التطبيق
   useEffect(() => {
@@ -381,7 +404,7 @@ export function LabelStudio({
         value: '6224000000001',
         png,
       });
-      logPrint('studio', 'test-print-click', { kind, id });
+      logPrint('studio', 'test-print-click', { kind, id, path: 'chrome-raster', rotate180: settings.printer.rotate180 });
       setLastPrintEngine({
         engine: 'raster',
         at: Date.now(),
@@ -460,7 +483,7 @@ export function LabelStudio({
         engine: language === 'zpl' ? 'raw-zpl' : 'raw-tspl',
         at: Date.now(),
         printer: job.printer,
-        detail: `${mode === 'label' ? 'ليبل' : 'اختبار خام'} · ${formatBytes(job.bytes)} · ${job.id}`,
+        detail: `${mode === 'label' ? 'ليبل' : 'اختبار خام'} · ${formatBytes(job.bytes)} · ${job.id} · مسار: الجسر (bridge)${settings.printer.rotate180 ? ' · مقلوب 180°' : ''}`,
       });
       setLastEngine(getLastPrintEngine());
       logPrint('studio', 'raw-sent', job);
@@ -504,7 +527,7 @@ export function LabelStudio({
   };
 
   const removeSize = (id: string) => {
-    if (settings.sizes.length <= 1 || id === DEFAULT_LABEL_SIZE.id) return;
+    if (settings.sizes.length <= 1) return;
     setSettings((prev) => {
       const sizes = prev.sizes.filter((s) => s.id !== id);
       const defaultSizeId = sizes.some((s) => s.id === prev.defaultSizeId)
@@ -515,10 +538,10 @@ export function LabelStudio({
   };
 
   const resetSettings = () => {
-    if (!window.confirm('إرجاع إعدادات الطباعة للمقاس الافتراضي 54×86؟')) return;
+    if (!window.confirm('إرجاع إعدادات الطباعة للمقاس الافتراضي 80×60 مم والمقاس 4×5 سم؟')) return;
     setSettings({
       ...DEFAULT_PRINT_SETTINGS,
-      sizes: [{ ...DEFAULT_LABEL_SIZE }],
+      sizes: [{ ...DEFAULT_LABEL_SIZE }, { ...SECOND_LABEL_SIZE }],
     });
     setMessage('تم إرجاع الافتراضي — اضغط «حفظ الإعدادات» لتثبيته.');
   };
@@ -723,14 +746,31 @@ export function LabelStudio({
 
             <div className={`label-preview-wrap ${warnings.length ? 'has-overflow' : ''}`}>
               {previewUrl ? (
-                <img
-                  className="label-preview-img"
-                  src={previewUrl}
-                  alt="معاينة الليبل"
+                <div
+                  className="label-preview-frame"
+                  style={{ width: `${dims.widthMm * zoom}mm`, height: `${dims.heightMm * zoom}mm` }}
+                >
+                  <img
+                    className="label-preview-img"
+                    src={previewUrl}
+                    alt="معاينة الليبل"
+                    style={{ width: '100%', height: '100%' }}
+                  />
+                  {/* حدود الليبل الفعلية */}
+                  <span className="label-bounds" aria-hidden="true" />
+                  {/* المنطقة الآمنة: 2 مم من كل حافة — المحتوى المهم لازم يكون داخلها */}
+                  <span className="label-safe" aria-hidden="true" />
+                  <span className="label-dims-tag" aria-hidden="true">
+                    {dims.widthMm}×{dims.heightMm} مم
+                  </span>
+                </div>
+              ) : (
+                <div
+                  className="label-skeleton"
+                  role="status"
+                  aria-label="جارٍ تجهيز المعاينة"
                   style={{ width: `${dims.widthMm * zoom}mm`, height: `${dims.heightMm * zoom}mm` }}
                 />
-              ) : (
-                <p>جارٍ تجهيز المعاينة…</p>
               )}
               {previewBusy && (
                 <span className="label-preview-busy" role="status">
@@ -739,6 +779,16 @@ export function LabelStudio({
               )}
             </div>
 
+            {preflight.blockers.length > 0 && (
+              <div className="label-alert label-alert-block" role="alert">
+                <strong>⛔ الطباعة متوقفة — الأسباب:</strong>
+                <ul>
+                  {preflight.blockers.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {warnings.length > 0 && (
               <div className="label-alert" role="alert">
                 <strong>⚠️ تحذير قبل الطباعة</strong>
@@ -777,8 +827,23 @@ export function LabelStudio({
                   <>🖨 طباعة {copyCount} نسخة</>
                 )}
               </button>
-              <button className="label-btn" onClick={() => previewUrl && download(`loma-${lot || 'label'}-${dims.widthMm}x${dims.heightMm}.png`, previewUrl)} disabled={!previewUrl}>
-                ⬇️ تنزيل PNG (300DPI)
+              <button
+                className="label-btn"
+                onClick={() => {
+                  if (!previewUrl) return;
+                  download(`loma-${lot || 'label'}-${dims.widthMm}x${dims.heightMm}.png`, previewUrl);
+                  logPrint('studio', 'png-download', { path: 'png', widthMm: dims.widthMm, heightMm: dims.heightMm });
+                  setLastPrintEngine({
+                    engine: 'png',
+                    at: Date.now(),
+                    printer: settings.printer.printerName || '(default)',
+                    detail: `PNG ${dims.widthMm}×${dims.heightMm}mm · 300DPI · افتحه واطبعه بمقاس 100% بدون هوامش`,
+                  });
+                  setLastEngine(getLastPrintEngine());
+                }}
+                disabled={!previewUrl}
+              >
+                ⬇️ تنزيل PNG للطباعة من Windows (300DPI)
               </button>
               <button className="label-btn" onClick={downloadZpl} disabled={!canPrint}>
                 ♨ تنزيل ZPL
@@ -802,7 +867,7 @@ export function LabelStudio({
             <div>
               <h2>⚙️ إعدادات الطباعة</h2>
               <p>
-                المقاس الافتراضي <strong>54×86 مم</strong>، وأي مقاس تضيفه هنا يُستخدم في المعاينة
+                المقاس الافتراضي <strong>80×60 مم</strong> (والثاني 4×5 سم = 40×50 مم)، وأي مقاس تضيفه هنا يُستخدم في المعاينة
                 والطباعة وZPL بدون تعديل كود. الإعدادات تُحفظ في إعدادات التطبيق وتُخزَّن محليًا
                 للعمل بدون إنترنت.
               </p>
@@ -833,7 +898,7 @@ export function LabelStudio({
                         </small>
                       </span>
                     </label>
-                    {s.id !== DEFAULT_LABEL_SIZE.id && settings.sizes.length > 1 && (
+                    {settings.sizes.length > 1 && (
                       <button
                         type="button"
                         className="label-remove"
@@ -911,7 +976,7 @@ export function LabelStudio({
 
               <h3>ملاحظات</h3>
               <ul className="label-notes">
-                <li>المقاس الافتراضي 54×86 مم ثابت في كل مكان، ويمكن إضافة حتى 20 مقاسًا.</li>
+                <li>المقاس الافتراضي 80×60 مم، ويمكن إضافة حتى 20 مقاسًا. أي مقاس تقدر تحذفه — 54×86 لم يعد مفروضًا.</li>
                 <li>الأشرطة الخضراء/الصفراء/الحمراء تُطبع كصورة، مع print-color-adjust: exact.</li>
                 <li>حفظ الإعدادات يحتاج اتصالًا؛ ولو انقطع تُحفظ على الجهاز وتُزامن تلقائيًا.</li>
               </ul>
@@ -926,7 +991,7 @@ export function LabelStudio({
                   {saveState === 'saving' ? 'جارٍ الحفظ…' : '💾 حفظ الإعدادات'}
                 </button>
                 <button type="button" className="label-btn" onClick={resetSettings}>
-                  ↺ إرجاع 54×86
+                  ↺ إرجاع الافتراضي
                 </button>
               </div>
               {saveState === 'offline' && (
@@ -1025,7 +1090,7 @@ export function LabelStudio({
                   step={0.5}
                   value={settings.printer.printableWidthMm}
                   onChange={(e) =>
-                    updatePrinter({ printableWidthMm: Math.max(10, Math.min(300, Number(e.target.value) || 54)) })
+                    updatePrinter({ printableWidthMm: Math.max(10, Math.min(300, Number(e.target.value) || 80)) })
                   }
                 />
               </label>
@@ -1130,6 +1195,22 @@ export function LabelStudio({
               </div>
             </div>
 
+            <div className="label-panel">
+              <h3>🔄 دوران الطباعة</h3>
+              <label className="label-inline-check">
+                <input
+                  type="checkbox"
+                  checked={settings.printer.rotate180}
+                  onChange={(e) => updatePrinter({ rotate180: e.target.checked })}
+                />
+                <span>الليبل يطلع مقلوبًا 180° — فعّل هذا بدل تغيير الاتجاه في Windows</span>
+              </label>
+              <p className="label-note">
+                يُطبَّق على صفحة الطباعة (CSS) وعلى أوامر TSPL/ZPL (DIRECTION / ^POI). التصميم نفسه لا يتغير.
+                جرّب T1 بالوضعين وشوف أي واحد يطلع الإطار على حافة الليبل والمربع في الركن الصحيح.
+              </p>
+            </div>
+
             <div className="label-bridge">
               <h3>♨ محرك الأوامر الخام (اختياري)</h3>
               <label className="label-inline-check">
@@ -1206,7 +1287,7 @@ export function LabelStudio({
                   <strong>T1:</strong> مربع أسود وإطار — يثبت منطقة الطباعة والإزاحة.
                 </li>
                 <li>
-                  <strong>T2:</strong> مسطرة — 54×86 مم ±0.5 مم، و100 مم = 100 مم ±1 مم.
+                  <strong>T2:</strong> مسطرة — المقاس الفعلي للليبل ±0.5 مم، و100 مم = 100 مم ±1 مم. سهم TOP أعلى الشيت يوضح الاتجاه.
                 </li>
                 <li>
                   <strong>T3:</strong> باركود وQR — سجّل أول عرض يُقرأ بالاسكانر.

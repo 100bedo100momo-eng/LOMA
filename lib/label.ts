@@ -51,6 +51,11 @@ export interface PrinterProfile {
   rawBridgeEnabled: boolean;
   /** عنوان الجسر المحلي على نفس اللابتوب (لا يوجد سر في حزمة العميل) */
   bridgeUrl: string;
+  /**
+   * دوران الصفحة 180° — لو الليبل طالع مقلوبًا من الطابعة. طبقة فوق التخطيط:
+   * التصميم نفسه لا يتغير. يُطبَّق على صفحة الطباعة (CSS) وعلى DIRECTION/^POI في الأوامر الخام.
+   */
+  rotate180: boolean;
 }
 
 export interface PrintSettings {
@@ -76,24 +81,42 @@ export const DEFAULT_PRINTER_PROFILE: PrinterProfile = {
   offsetYMm: 0,
   // قيمة قابلة للضبط — تُأكَّد من فجوة الورق الفعلية عند المعايرة.
   gapMm: 2,
-  printableWidthMm: 54,
+  printableWidthMm: 80,
   rawBridgeEnabled: false,
   bridgeUrl: 'http://127.0.0.1:17801',
+  rotate180: false,
 };
 
-/** المقاس الثابت الافتراضي — 54 × 86 مم */
+/** المقاس الافتراضي الجديد — 80 × 60 مم */
 export const DEFAULT_LABEL_SIZE: LabelSize = {
-  id: '54x86',
-  name: '54×86 مم',
-  widthMm: 54,
-  heightMm: 86,
+  id: 'label-80x60',
+  name: '80×60 مم',
+  widthMm: 80,
+  heightMm: 60,
 };
+
+/** المقاس الثاني «4×5» = 40 × 50 مم (4×5 سم) — يُضاف جنب الافتراضي */
+export const SECOND_LABEL_SIZE: LabelSize = {
+  id: 'label-40x50',
+  name: '4×5 سم',
+  widthMm: 40,
+  heightMm: 50,
+};
+
+/**
+ * المقاس القديم 54 × 86 — لم يعد افتراضيًا ولا يُفرض تلقائيًا.
+ * يبقى متاحًا فقط إذا أضافه المستخدم بنفسه ويمكن حذفه.
+ */
+export const LEGACY_LABEL_SIZE_ID = '54x86';
+
+/** المسافة الآمنة من أي حافة قبل منع الطباعة (مم) */
+export const MAX_SAFE_OFFSET_MM = 5;
 
 export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
   version: 2,
   defaultSizeId: DEFAULT_LABEL_SIZE.id,
   orientation: 'portrait',
-  sizes: [DEFAULT_LABEL_SIZE],
+  sizes: [{ ...DEFAULT_LABEL_SIZE }, { ...SECOND_LABEL_SIZE }],
   printer: DEFAULT_PRINTER_PROFILE,
 };
 
@@ -183,10 +206,14 @@ export function parsePrinterProfile(raw: unknown): PrinterProfile {
     offsetXMm: cleanStep(source.offsetXMm, 0),
     offsetYMm: cleanStep(source.offsetYMm, 0),
     gapMm: Math.round(clamp(cleanNumber(source.gapMm, DEFAULT_PRINTER_PROFILE.gapMm), 0, 10) * 10) / 10,
-    printableWidthMm:
-      Math.round(clamp(cleanNumber(source.printableWidthMm, DEFAULT_PRINTER_PROFILE.printableWidthMm), 10, 300) * 10) / 10,
+    // 54 هو الافتراضي القديم لعرض الرأس — يُرحَّل إلى 80 (الافتراضي الجديد)
+    printableWidthMm: (() => {
+      const w = Math.round(clamp(cleanNumber(source.printableWidthMm, DEFAULT_PRINTER_PROFILE.printableWidthMm), 10, 300) * 10) / 10;
+      return w === 54 ? DEFAULT_PRINTER_PROFILE.printableWidthMm : w;
+    })(),
     rawBridgeEnabled: source.rawBridgeEnabled === true,
     bridgeUrl,
+    rotate180: source.rotate180 === true,
   };
 }
 
@@ -216,19 +243,22 @@ export function parsePrintSettings(raw: unknown): PrintSettings {
     sizes.push({ id, name, widthMm: width, heightMm: height });
   }
 
-  if (sizes.length === 0) sizes.push({ ...DEFAULT_LABEL_SIZE });
-  if (!sizes.some((s) => s.id === DEFAULT_LABEL_SIZE.id)) {
-    // keep 54×86 available even after old/broken saved settings
-    const already = sizes.some(
-      (s) => s.widthMm === DEFAULT_LABEL_SIZE.widthMm && s.heightMm === DEFAULT_LABEL_SIZE.heightMm
-    );
-    if (!already) sizes.unshift({ ...DEFAULT_LABEL_SIZE });
+  if (sizes.length === 0) {
+    // أول مرة (لا توجد إعدادات محفوظة): الافتراضي 80×60 + 4×5
+    sizes.push({ ...DEFAULT_LABEL_SIZE }, { ...SECOND_LABEL_SIZE });
   }
+  // لا نعيد أي مقاس تلقائيًا: لو حذفه المستخدم يبقى محذوفًا (المقاس الافتراضي يتبدل لأول مقاس متبقٍ)
 
-  const requestedDefault = typeof source.defaultSizeId === 'string' ? source.defaultSizeId : '';
+  // الإعدادات القديمة كانت تعتمد 54×86 كافتراضي — نرحّلها للافتراضي الجديد
+  let requestedDefault = typeof source.defaultSizeId === 'string' ? source.defaultSizeId : '';
+  if (requestedDefault === LEGACY_LABEL_SIZE_ID) {
+    // الافتراضي القديم 54×86 لم يعد افتراضيًا: المقاس الافتراضي الجديد 80×60 (يُضاف لو غاب)
+    requestedDefault = DEFAULT_LABEL_SIZE.id;
+    if (!sizes.some((s) => s.id === DEFAULT_LABEL_SIZE.id)) sizes.unshift({ ...DEFAULT_LABEL_SIZE });
+  }
   const defaultSizeId = sizes.some((s) => s.id === requestedDefault)
     ? requestedDefault
-    : sizes.find((s) => s.id === DEFAULT_LABEL_SIZE.id)?.id ?? sizes[0].id;
+    : sizes[0].id;
 
   const orientation: LabelOrientation =
     source.orientation === 'landscape' ? 'landscape' : 'portrait';
@@ -573,7 +603,7 @@ function zplText(
  */
 export function makeZpl(
   layout: LabelLayout,
-  profile: Pick<PrinterProfile, 'dpi' | 'offsetXMm' | 'offsetYMm'> = DEFAULT_PRINTER_PROFILE
+  profile: Pick<PrinterProfile, 'dpi' | 'offsetXMm' | 'offsetYMm' | 'rotate180'> = DEFAULT_PRINTER_PROFILE
 ): string {
   const dpm = profile.dpi / 25.4;
   const W = dotsForMm(layout.widthMm, profile.dpi);
@@ -582,6 +612,8 @@ export function makeZpl(
   const oy = dotsForMm(profile.offsetYMm, profile.dpi);
   const parts: string[] = [
     '^XA',
+    // ^POI = طباعة مقلوبة 180° (الطباعة من الأسفل للأعلى) — لا تغيّر التخطيط
+    ...(profile.rotate180 ? ['^POI'] : []),
     '^CI28',
     `^PW${W}`,
     `^LL${H}`,
@@ -688,7 +720,7 @@ export function makeTspl(
   profile: Pick<
     PrinterProfile,
     'dpi' | 'darkness' | 'speed' | 'gapMm' | 'sensorType' | 'offsetXMm' | 'offsetYMm'
-  > = DEFAULT_PRINTER_PROFILE,
+  > & { rotate180?: boolean } = DEFAULT_PRINTER_PROFILE,
   copies = 1
 ): string {
   const d = (mm: number) => dotsForMm(mm, profile.dpi);
@@ -701,7 +733,7 @@ export function makeTspl(
   const lines: string[] = [
     `SIZE ${W} mm,${H} mm`,
     `GAP ${gap.toFixed(1)} mm,0 mm`,
-    'DIRECTION 0',
+    `DIRECTION ${profile.rotate180 ? 1 : 0}`,
     `REFERENCE ${d(profile.offsetXMm)},${d(profile.offsetYMm)}`,
     `DENSITY ${Math.round(profile.darkness)}`,
     `SPEED ${Math.round(profile.speed)}`,
@@ -737,7 +769,7 @@ export function makeTsplBitmap(
   profile: Pick<
     PrinterProfile,
     'dpi' | 'darkness' | 'speed' | 'gapMm' | 'sensorType' | 'offsetXMm' | 'offsetYMm'
-  >,
+  > & { rotate180?: boolean },
   bitmap: MonochromeBitmap,
   copies = 1
 ): string {
@@ -751,7 +783,7 @@ export function makeTsplBitmap(
   return [
     `SIZE ${layout.widthMm.toFixed(1)} mm,${layout.heightMm.toFixed(1)} mm`,
     `GAP ${gap.toFixed(1)} mm,0 mm`,
-    'DIRECTION 0',
+    `DIRECTION ${(profile as { rotate180?: boolean }).rotate180 ? 1 : 0}`,
     'REFERENCE 0,0',
     `DENSITY ${Math.round(profile.darkness)}`,
     `SPEED ${Math.round(profile.speed)}`,
@@ -764,7 +796,7 @@ export function makeTsplBitmap(
 /** ZPL GFA bitmap — نفس فكرة TSPL BITMAP لكن لمن يختار ZPL */
 export function makeZplBitmap(
   layout: LabelLayout,
-  profile: Pick<PrinterProfile, 'dpi' | 'offsetXMm' | 'offsetYMm'>,
+  profile: Pick<PrinterProfile, 'dpi' | 'offsetXMm' | 'offsetYMm' | 'rotate180'>,
   bitmap: MonochromeBitmap,
   copies = 1
 ): string {
@@ -776,6 +808,7 @@ export function makeZplBitmap(
   const hex = Array.from(bitmap.bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   return [
     '^XA',
+    ...(profile.rotate180 ? ['^POI'] : []),
     '^CI28',
     `^PW${labelDotSize(layout, profile.dpi).widthDots}`,
     `^LL${labelDotSize(layout, profile.dpi).heightDots}`,
@@ -795,7 +828,7 @@ export function makeRawTest(
   heightMm: number,
   profile: Pick<
     PrinterProfile,
-    'dpi' | 'commandLanguage' | 'darkness' | 'speed' | 'gapMm' | 'sensorType' | 'offsetXMm' | 'offsetYMm'
+    'dpi' | 'commandLanguage' | 'darkness' | 'speed' | 'gapMm' | 'sensorType' | 'offsetXMm' | 'offsetYMm' | 'rotate180'
   >,
   value = '6224000000001'
 ): string {
@@ -806,6 +839,7 @@ export function makeRawTest(
   if (profile.commandLanguage === 'zpl') {
     return [
       '^XA',
+      ...(profile.rotate180 ? ['^POI'] : []),
       '^CI28',
       `^PW${W}`,
       `^LL${H}`,
@@ -822,7 +856,7 @@ export function makeRawTest(
   return [
     `SIZE ${widthMm.toFixed(1)} mm,${heightMm.toFixed(1)} mm`,
     `GAP ${gap.toFixed(1)} mm,0 mm`,
-    'DIRECTION 0',
+    `DIRECTION ${profile.rotate180 ? 1 : 0}`,
     `REFERENCE ${d(profile.offsetXMm)},${d(profile.offsetYMm)}`,
     `DENSITY ${Math.round(profile.darkness)}`,
     `SPEED ${Math.round(profile.speed)}`,
@@ -834,4 +868,70 @@ export function makeRawTest(
     `TEXT ${d(2)},${Math.max(d(10), H - d(16))},"0",0,1,1,"${safe}"`,
     'PRINT 1,1',
   ].join('\n');
+}
+
+/* ========================================================================== */
+/* فحص ما قبل الطباعة — يمنع الطباعة بدل ما الليبل يطلع مقطوع                  */
+/* ========================================================================== */
+
+export interface PreflightInput {
+  /** المقاس الذي ستُرسل به المهمة (بعد الاتجاه) */
+  jobWidthMm: number;
+  jobHeightMm: number;
+  /** المقاس المحفوظ المختار (قبل الاتجاه) — null لو لا يوجد */
+  savedWidthMm: number | null;
+  savedHeightMm: number | null;
+  savedOrientation: LabelOrientation;
+  /** هل فيه تعديلات غير محفوظة على الإعدادات؟ */
+  dirty: boolean;
+  offsetXMm: number;
+  offsetYMm: number;
+  printableWidthMm: number;
+  /** عناصر خارج الإطار أو مقاس لا يكفي المحتوى */
+  overflow: string[];
+}
+
+export interface PreflightResult {
+  blockers: string[];
+  warnings: string[];
+}
+
+export function preflightPrint(input: PreflightInput): PreflightResult {
+  const blockers: string[] = [];
+  const warnings: string[] = [];
+  const EPS = 0.05;
+
+  if (input.dirty) {
+    blockers.push('فيه إعدادات غير محفوظة — اضغط «حفظ الإعدادات» قبل الطباعة حتى يتطابق المقاس المطبوع مع المحفوظ');
+  }
+  if (input.savedWidthMm !== null && input.savedHeightMm !== null) {
+    const saved = labelDimensions(
+      { id: 'saved', name: '', widthMm: input.savedWidthMm, heightMm: input.savedHeightMm },
+      input.savedOrientation
+    );
+    if (Math.abs(saved.widthMm - input.jobWidthMm) > EPS || Math.abs(saved.heightMm - input.jobHeightMm) > EPS) {
+      blockers.push(
+        `مقاس المهمة ${input.jobWidthMm}×${input.jobHeightMm} مم لا يطابق المقاس المحفوظ ${saved.widthMm}×${saved.heightMm} مم`
+      );
+    }
+  }
+  for (const [axis, value] of [
+    ['X', input.offsetXMm],
+    ['Y', input.offsetYMm],
+  ] as const) {
+    if (!Number.isFinite(value) || Math.abs(value) > MAX_SAFE_OFFSET_MM) {
+      blockers.push(
+        `الإزاحة ${axis} = ${value} مم خارج الحد الآمن (±${MAX_SAFE_OFFSET_MM} مم) — رجّعها لقيمة صغيرة أو صفر من «معايرة الإزاحة»`
+      );
+    }
+  }
+  if (input.jobWidthMm > input.printableWidthMm + EPS) {
+    blockers.push(
+      `عرض الليبل ${input.jobWidthMm} مم أكبر من عرض رأس الطباعة (${input.printableWidthMm} مم) — الليبل هيتقص. عدّل «عرض رأس الطباعة» في ملف الطابعة أو اختر مقاسًا أصغر`
+    );
+  }
+  for (const item of input.overflow) {
+    blockers.push(item);
+  }
+  return { blockers, warnings };
 }

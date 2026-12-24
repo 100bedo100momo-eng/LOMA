@@ -4,7 +4,7 @@ export const CHECKLIST_KEY = 'loma.print-checklist.v1';
 export const CHECKLIST_ITEMS = [
   { id: 'printer', label: 'اخترت طابعة الليبل (Xprinter) كوجهة الطباعة، لا PDF ولا طابعة أخرى.' },
   { id: 'scale', label: 'المقياس (Scale) = 100% أو Default، وليس Fit to page.' },
-  { id: 'paper', label: 'مقاس الورق (Paper size) = نفس مقاس الليبل 54×86 مم (أو المقاس المحفوظ).' },
+  { id: 'paper', label: 'مقاس الورق (Paper size) = نفس مقاس الليبل المعروض في الشاشة (80×60 مم أو 4×5 سم)، وليس A4.' },
   { id: 'margins', label: 'الهوامش (Margins) = None.' },
   { id: 'headers', label: 'رأس وتذييل الصفحة (Headers and footers) مغلقان.' },
   { id: 'background', label: 'Background graphics مفعّل حتى تظهر الأشرطة واللوجو.' },

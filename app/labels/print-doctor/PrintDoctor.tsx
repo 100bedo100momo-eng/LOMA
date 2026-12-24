@@ -300,6 +300,10 @@ export function PrintDoctor({ initialSettings }: { initialSettings: PrintSetting
                   {settings.printer.offsetXMm.toFixed(1)} / {settings.printer.offsetYMm.toFixed(1)} mm
                 </b>
               </li>
+              <li>
+                <span>دوران 180°</span>
+                <b>{settings.printer.rotate180 ? 'مفعّل (DIRECTION 1 / ^POI / CSS)' : 'معطّل'}</b>
+              </li>
             </ul>
             <p className="doctor-note">
               User agent: <span dir="ltr">{ua}</span>
@@ -436,8 +440,8 @@ export function PrintDoctor({ initialSettings }: { initialSettings: PrintSetting
               )}
             </div>
             <p className="doctor-note">
-              الشيت يُرسم بنفس محرك الليبل وبنفس المقاس. في الطباعة يجب أن يقيس 54×86 مم بفارق
-              ±0.5 مم، و100 مم من المسطرة = 100 مم ±1 مم.
+              الشيت يُرسم بنفس محرك الليبل وبنفس المقاس. في الطباعة يجب أن يقيس {dims.widthMm}×{dims.heightMm} مم بفارق
+              ±0.5 مم، و100 مم من المسطرة = 100 مم ±1 مم. سهم TOP يوضح الاتجاه (لو مقلوب فعّل «دوران 180°»).
             </p>
           </div>
 
@@ -495,7 +499,7 @@ export function PrintDoctor({ initialSettings }: { initialSettings: PrintSetting
               </li>
               <li>
                 <strong>T2 — مسطرة</strong>
-                يقيس المقاس الفعلي: 54×86 ±0.5 مم، و100 مم مسطرة = 100 مم ±1 مم.
+                يقيس المقاس الفعلي للشيت ±0.5 مم، و100 مم مسطرة = 100 مم ±1 مم.
               </li>
               <li>
                 <strong>T3 — باركود</strong>

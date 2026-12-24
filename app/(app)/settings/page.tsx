@@ -130,7 +130,7 @@ export default async function SettingsPage() {
             <strong className="text-olive-700 dark:text-olive-200">
               {settings.print.sizes.find((s) => s.id === settings.print.defaultSizeId)?.name ??
                 settings.print.sizes[0]?.name ??
-                '54×86 مم'}
+                '80×60 مم'}
             </strong>{' '}
             · {orientationLabel(settings.print.orientation)} · {settings.print.sizes.length} مقاس محفوظ.
             الطابعة: <strong className="text-olive-700 dark:text-olive-200">

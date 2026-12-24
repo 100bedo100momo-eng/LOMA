@@ -10,7 +10,8 @@
     "lint": "next lint",
     "test": "node scripts/test-acceptance.mjs",
     "seed": "node scripts/seed.mjs",
-    "print-bridge": "node scripts/print-bridge.mjs"
+    "print-bridge": "node scripts/print-bridge.mjs",
+    "test:label": "vitest run lib/label.test.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.7.0",
@@ -32,6 +33,7 @@
     "autoprefixer": "^10.4.21",
     "postcss": "^8.5.3",
     "tailwindcss": "^3.4.17",
-    "typescript": "^5.8.3"
+    "typescript": "^5.8.3",
+    "vitest": "^2.1.9"
   }
 }

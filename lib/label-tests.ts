@@ -70,10 +70,28 @@ function cross(ctx: CanvasRenderingContext2D, x: number, y: number, size = 3) {
   ctx.stroke();
 }
 
+/**
+ * علامة الاتجاه: سهم ▲ + كلمة TOP في أعلى الشيت (وسط الحافة العلوية).
+ * لو الطباعة طلعت مقلوبة 180° تعرف فورًا أن الأعلى في الأسفل.
+ * لا تُرسم على الليبل الحقيقي — شيتات الاختبار فقط.
+ */
+function topMarker(ctx: CanvasRenderingContext2D, W: number) {
+  const cx = W / 2;
+  ctx.fillStyle = INK;
+  ctx.beginPath();
+  ctx.moveTo(cx, 0.9);
+  ctx.lineTo(cx + 1.6, 3.0);
+  ctx.lineTo(cx - 1.6, 3.0);
+  ctx.closePath();
+  ctx.fill();
+  text(ctx, 'TOP', cx + 2.2, 2.9, 2.2, 'left', '800');
+}
+
 function drawDoctor(ctx: CanvasRenderingContext2D, o: TestSheetOptions) {
   const W = o.widthMm;
   const H = o.heightMm;
   frame(ctx, W, H);
+  topMarker(ctx, W);
 
   // مربع أسود 20×20 مم عند الأصل (داخل الإطار)
   ctx.fillStyle = '#000000';
@@ -127,6 +145,7 @@ function drawRuler(ctx: CanvasRenderingContext2D, o: TestSheetOptions) {
   const W = o.widthMm;
   const H = o.heightMm;
   frame(ctx, W, H);
+  topMarker(ctx, W);
 
   const top = 6;
   for (let mm = 0; mm <= Math.floor(W - 1); mm++) {
@@ -194,9 +213,10 @@ function drawBarcodeSheet(ctx: CanvasRenderingContext2D, o: TestSheetOptions) {
   const W = o.widthMm;
   const H = o.heightMm;
   frame(ctx, W, H);
+  topMarker(ctx, W);
   const value = o.value || '6224000000001';
-  text(ctx, 'LOMA BARCODE TEST', W - 3, 5, Math.min(4.2, W * 0.075), 'right', '800');
-  text(ctx, value, W - 3, 9, 2.6, 'right', '600');
+  text(ctx, 'LOMA BARCODE TEST', W - 3, 7, Math.min(4.2, W * 0.075), 'right', '800');
+  text(ctx, value, W - 3, 10.8, 2.6, 'right', '600');
 
   const avail = W - 6;
   const barsH = Math.max(7, Math.min(11, (H - 32) / 5));

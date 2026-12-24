@@ -329,8 +329,8 @@ export function PrintDocument({ jobId, auto }: { jobId: string; auto: boolean })
   const dimsStyle = useMemo(
     () =>
       ({
-        '--loma-label-w': job ? `${job.widthMm}mm` : '54mm',
-        '--loma-label-h': job ? `${job.heightMm}mm` : '86mm',
+        '--loma-label-w': job ? `${job.widthMm}mm` : '80mm',
+        '--loma-label-h': job ? `${job.heightMm}mm` : '60mm',
         '--loma-offset-x': job ? `${job.printer.offsetXMm}mm` : '0mm',
         '--loma-offset-y': job ? `${job.printer.offsetYMm}mm` : '0mm',
       }) as CSSProperties,
@@ -401,7 +401,7 @@ export function PrintDocument({ jobId, auto }: { jobId: string; auto: boolean })
       <div className="print-stage" id="label-print-root">
         {pages.map((src, i) =>
           job?.kind === 'html' ? (
-            <div className="print-page html-test" key={i}>
+            <div className="print-page html-test" data-rotate={job.printer.rotate180 ? '180' : undefined} key={i}>
               <div className="html-square" />
               <div className="html-text">
                 LOMA HTML TEST
@@ -412,7 +412,7 @@ export function PrintDocument({ jobId, auto }: { jobId: string; auto: boolean })
               </div>
             </div>
           ) : (
-            <div className="print-page" key={i}>
+            <div className="print-page" data-rotate={job?.printer.rotate180 ? '180' : undefined} key={i}>
               <img src={src} alt="" />
             </div>
           )
@@ -420,10 +420,9 @@ export function PrintDocument({ jobId, auto }: { jobId: string; auto: boolean })
       </div>
 
       <p className="print-hint">
-        في نافذة الطباعة: الطابعة = طابعة الليبل · Paper size = {job ? `${job.widthMm}×${job.heightMm} مم` : '54×86 مم'} ·
-        Scale = 100% · Margins = None · Headers and footers = off · Background graphics = on.
+        الطابعة = طابعة الليبل · Paper size = {job ? `${job.widthMm}×${job.heightMm} مم` : '—'} · Scale = 100% · Margins = None · Headers and footers = off.
         <br />
-        الصفحة تحتوي الليبل فقط. لو ظهرت الصفحة فارغة أو مقاس A4، المشكلة في تعريف/مقاس ورق الطابعة وليست في الليبل.
+        لو ظهرت الصفحة فارغة أو مقاس A4، غيّر مقاس الورق في تعريف الطابعة (الدرايفر).
       </p>
     </main>
   );
