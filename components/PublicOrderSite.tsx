@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase/client';
 import { formatMoney, formatWeight } from '@/lib/format';
-import type {
-  DeliveryMethod,
-  PublicCatalogItem,
-  PublicOrderSettings,
+import {
+  PUBLIC_PAYMENT_LABEL,
+  type DeliveryMethod,
+  type PublicCatalogItem,
+  type PublicOrderSettings,
+  type PublicPaymentMethod,
 } from '@/lib/types';
 
 interface CartLine {
@@ -73,6 +75,8 @@ export default function PublicOrderPage() {
   const [area, setArea] = useState('');
   const [address, setAddress] = useState('');
   const [method, setMethod] = useState<DeliveryMethod>('delivery');
+  // الافتراضي كاش عند الاستلام؛ الاختيار إجباري قبل الإرسال (يتحقق منه السيرفر أيضاً)
+  const [payment, setPayment] = useState<PublicPaymentMethod>('cash');
   const [preferred, setPreferred] = useState('');
   const [note, setNote] = useState('');
 
@@ -186,6 +190,7 @@ export default function PublicOrderPage() {
         p_delivery_method: method,
         p_preferred_time: preferred.trim() || null,
         p_note: note.trim() || null,
+        p_payment_method: payment,
       });
       if (err) {
         setError(err.message || 'تعذّر إرسال الطلب');
@@ -579,6 +584,26 @@ export default function PublicOrderPage() {
                 </div>
               </div>
 
+              <div className="mt-3">
+                <p className="label mb-1">طريقة الدفع</p>
+                <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="طريقة الدفع">
+                  {(['cash', 'visa'] as PublicPaymentMethod[]).map((pm) => (
+                    <button
+                      key={pm}
+                      type="button"
+                      role="radio"
+                      aria-checked={payment === pm}
+                      onClick={() => setPayment(pm)}
+                      className={`rounded-xl px-3 py-2.5 text-sm font-bold transition ${
+                        payment === pm ? 'bg-olive-600 text-white' : 'bg-olive-100 text-olive-700 dark:bg-olive-900/40 dark:text-olive-200'
+                      }`}
+                    >
+                      {pm === 'cash' ? '💵 كاش عند الاستلام' : '💳 فيزا'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {method === 'delivery' ? (
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
@@ -689,6 +714,10 @@ export default function PublicOrderPage() {
                 <p className="font-bold text-olive-800 dark:text-olive-50">
                   {method === 'delivery' ? 'توصيل' : 'من المحل'}
                 </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-olive-400">الدفع</p>
+                <p className="font-bold text-olive-800 dark:text-olive-50">{PUBLIC_PAYMENT_LABEL[payment]}</p>
               </div>
               <div>
                 <p className="text-[11px] text-olive-400">الميعاد</p>
