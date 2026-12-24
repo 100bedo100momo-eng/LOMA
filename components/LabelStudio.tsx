@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { savePrintSettingsAction } from '@/lib/actions';
+import { savePrintSettingsAction, updateProductLabelAction } from '@/lib/actions';
+import { updateProductLabelSchema } from '@/lib/validation';
 import { ActionError } from '@/lib/errors';
 import {
   DEFAULT_LABEL_SIZE,
   DEFAULT_PRINT_SETTINGS,
+  LABEL_ORIENTATION,
   MAX_SAFE_OFFSET_MM,
   SECOND_LABEL_SIZE,
   buildLabelLayout,
@@ -16,7 +18,6 @@ import {
   makeTsplBitmap,
   makeZpl,
   makeZplBitmap,
-  orientationLabel,
   parsePrintSettings,
   preflightPrint,
   zplPageSize,
@@ -53,6 +54,59 @@ export interface LabelProduct {
   unit: string | null;
   description: string | null;
   barcode: string | null;
+  label_ingredients: string | null;
+  label_pack_type: string | null;
+  label_weight: string | null;
+}
+
+/** بيانات الليبل المحفوظة على المنتج — الافتراضي للعرض فقط لو لم تُحفظ بعد */
+function productLabelForm(p: LabelProduct | null | undefined) {
+  return {
+    packType: p?.label_pack_type || 'برطمان',
+    weight: p?.label_weight || '500 جم',
+    // لو المكونات لم تُحفظ بعد نعرض وصف المنتج القديم كما كان (بدون كتابة في القاعدة)
+    ingredients: (p?.label_ingredients ?? p?.description ?? '').slice(0, 160),
+    barcode: p?.barcode ?? '',
+  };
+}
+
+function errorText(e: unknown, fallback: string): string {
+  if (e && typeof e === 'object' && 'issues' in e) {
+    const first = (e as { issues: { message?: string }[] }).issues[0];
+    if (first?.message) return first.message;
+  }
+  return e instanceof Error ? e.message : fallback;
+}
+
+/** عدّاد رقمي بسيط يتحرك للقيمة الجديدة — يتوقف فورًا مع prefers-reduced-motion */
+function useTweenNumber(target: number, ms = 260): number {
+  const [value, setValue] = useState(target);
+  const current = useRef(target);
+  useEffect(() => {
+    const reduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      current.current = target;
+      setValue(target);
+      return;
+    }
+    const from = current.current;
+    const start = performance.now();
+    let frame = 0;
+    const step = (now: number) => {
+      const k = Math.min(1, (now - start) / ms);
+      const eased = 1 - Math.pow(1 - k, 3);
+      current.current = from + (target - from) * eased;
+      setValue(Math.round(current.current));
+      if (k < 1) frame = requestAnimationFrame(step);
+      else current.current = target;
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [target, ms]);
+  return value;
 }
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'offline' | 'error';
@@ -75,9 +129,12 @@ function download(name: string, href: string) {
 export function LabelStudio({
   products,
   initialSettings,
+  canSaveProduct = false,
 }: {
   products: LabelProduct[];
   initialSettings: PrintSettings;
+  /** المالك فقط يحفظ بيانات المنتج (نفس صلاحية تعديل المنتج) — التحقق الفعلي على السيرفر */
+  canSaveProduct?: boolean;
 }) {
   const [settings, setSettings] = useState<PrintSettings>(() => parsePrintSettings(initialSettings));
   const [savedSettings, setSavedSettings] = useState<PrintSettings>(() =>
@@ -87,14 +144,18 @@ export function LabelStudio({
   const [message, setMessage] = useState('');
   const [tab, setTab] = useState<'studio' | 'settings'>('studio');
 
+  // قائمة الأصناف محلية حتى تظهر القيم المحفوظة فورًا بعد الحفظ بدون إعادة تحميل
+  const [catalog, setCatalog] = useState<LabelProduct[]>(products);
   const [productId, setProductId] = useState(products[0]?.id ?? '');
-  const [packType, setPackType] = useState('برطمان');
-  const [weight, setWeight] = useState('500 جم');
+  const initialForm = productLabelForm(products[0]);
+  const [packType, setPackType] = useState(initialForm.packType);
+  const [weight, setWeight] = useState(initialForm.weight);
   const [lot, setLot] = useState('');
   const [productionDate, setProductionDate] = useState(todayIso());
   const [expiryDate, setExpiryDate] = useState('');
-  const [ingredients, setIngredients] = useState((products[0]?.description ?? '').slice(0, 120));
-  const [barcode, setBarcode] = useState(products[0]?.barcode ?? '');
+  const [ingredients, setIngredients] = useState(initialForm.ingredients);
+  const [barcode, setBarcode] = useState(initialForm.barcode);
+  const [productSaving, setProductSaving] = useState(false);
   const [copies, setCopies] = useState(1);
   const [zoom, setZoom] = useState(1.5);
 
@@ -113,7 +174,14 @@ export function LabelStudio({
   const [rawMessage, setRawMessage] = useState('');
   const [lastEngine, setLastEngine] = useState<ReturnType<typeof getLastPrintEngine>>(null);
 
-  const product = products.find((p) => p.id === productId) ?? null;
+  const product = catalog.find((p) => p.id === productId) ?? null;
+  const productForm = productLabelForm(product);
+  const productDirty =
+    !!product &&
+    (packType.trim() !== productForm.packType ||
+      weight.trim() !== productForm.weight ||
+      ingredients.trim() !== productForm.ingredients.trim() ||
+      barcode.trim() !== productForm.barcode.trim());
   const data: LabelData = useMemo(
     () => ({
       productName: product?.name ?? '',
@@ -130,10 +198,12 @@ export function LabelStudio({
 
   const selectedSize =
     settings.sizes.find((s) => s.id === settings.defaultSizeId) ?? settings.sizes[0] ?? DEFAULT_LABEL_SIZE;
-  const dims = labelDimensions(selectedSize, settings.orientation);
+  const dims = labelDimensions(selectedSize, LABEL_ORIENTATION);
+  const tweenW = useTweenNumber(dims.widthMm);
+  const tweenH = useTweenNumber(dims.heightMm);
   const layout = useMemo(
-    () => buildLabelLayout(dims.widthMm, dims.heightMm, data, settings.orientation),
-    [dims.widthMm, dims.heightMm, data, settings.orientation]
+    () => buildLabelLayout(dims.widthMm, dims.heightMm, data, LABEL_ORIENTATION),
+    [dims.widthMm, dims.heightMm, data, LABEL_ORIENTATION]
   );
 
   const dirty = useMemo(
@@ -270,7 +340,7 @@ export function LabelStudio({
       jobHeightMm: dims.heightMm,
       savedWidthMm: savedSize?.widthMm ?? null,
       savedHeightMm: savedSize?.heightMm ?? null,
-      savedOrientation: savedSettings.orientation,
+      savedOrientation: LABEL_ORIENTATION,
       dirty: false,
       offsetXMm: settings.printer.offsetXMm,
       offsetYMm: settings.printer.offsetYMm,
@@ -285,6 +355,50 @@ export function LabelStudio({
   const warnings = useMemo(() => [...new Set(overflow)], [overflow]);
 
 
+  /**
+   * حفظ بيانات الليبل على المنتج نفسه. الصلاحية والملكية يتحققان على السيرفر؛
+   * التحقق هنا للرسالة السريعة فقط.
+   */
+  const saveProductLabel = async () => {
+    if (!product || productSaving) return;
+    const payload = {
+      product_id: product.id,
+      label_ingredients: ingredients.trim() || null,
+      label_pack_type: packType.trim() || null,
+      label_weight: weight.trim() || null,
+      barcode: barcode.trim() || null,
+    };
+    const checked = updateProductLabelSchema.safeParse(payload);
+    if (!checked.success) {
+      setMessage(checked.error.issues[0]?.message ?? 'بيانات غير صحيحة');
+      return;
+    }
+    setProductSaving(true);
+    setMessage('');
+    try {
+      await updateProductLabelAction(checked.data);
+      setCatalog((prev) =>
+        prev.map((p) =>
+          p.id === product.id
+            ? {
+                ...p,
+                label_ingredients: payload.label_ingredients,
+                label_pack_type: payload.label_pack_type,
+                label_weight: payload.label_weight,
+                barcode: payload.barcode,
+              }
+            : p
+        )
+      );
+      setToast('✅ اتحفظ — بيانات الليبل اتسجلت على المنتج');
+      window.setTimeout(() => setToast(''), 2200);
+    } catch (e) {
+      setMessage(errorText(e, 'تعذر حفظ بيانات المنتج'));
+    } finally {
+      setProductSaving(false);
+    }
+  };
+
   /** فتح صفحة طباعة مستقلة — مهمة قصيرة العمر في localStorage، بلا طلب سيرفر */
   const launchPrint = useCallback(() => {
     if (!canPrint || printGuard.current) return;
@@ -297,7 +411,7 @@ export function LabelStudio({
         copies: copyCount,
         widthMm: dims.widthMm,
         heightMm: dims.heightMm,
-        orientation: settings.orientation,
+        orientation: LABEL_ORIENTATION,
         printer: settings.printer,
         data,
         png: previewUrl || undefined,
@@ -335,7 +449,7 @@ export function LabelStudio({
       setPrintState('idle');
       setMessage(e instanceof Error ? e.message : 'تعذر تجهيز مهمة الطباعة.');
     }
-  }, [canPrint, copyCount, dims.widthMm, dims.heightMm, settings.orientation, settings.printer, data]);
+  }, [canPrint, copyCount, dims.widthMm, dims.heightMm, LABEL_ORIENTATION, settings.printer, data]);
 
   const handlePrint = useCallback(() => {
     if (preflight.blockers.length > 0) {
@@ -399,7 +513,7 @@ export function LabelStudio({
         copies: count,
         widthMm: dims.widthMm,
         heightMm: dims.heightMm,
-        orientation: settings.orientation,
+        orientation: LABEL_ORIENTATION,
         printer: settings.printer,
         value: '6224000000001',
         png,
@@ -575,13 +689,13 @@ export function LabelStudio({
     const blob = new Blob([makeZpl(layout, settings.printer)], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     download(
-      `loma-${lot || 'label'}-${dims.widthMm}x${dims.heightMm}-${settings.orientation}.zpl`,
+      `loma-${lot || 'label'}-${dims.widthMm}x${dims.heightMm}-landscape.zpl`,
       url
     );
     window.setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
 
-  const sizeLabel = `${dims.widthMm} × ${dims.heightMm} مم · ${orientationLabel(settings.orientation)}`;
+  const sizeLabel = `${dims.widthMm} × ${dims.heightMm} مم`;
 
   return (
     <div dir="rtl" className="label-page">
@@ -616,14 +730,17 @@ export function LabelStudio({
               <select
                 value={productId}
                 onChange={(e) => {
-                  const p = products.find((x) => x.id === e.target.value);
+                  const p = catalog.find((x) => x.id === e.target.value);
+                  const form = productLabelForm(p);
                   setProductId(e.target.value);
-                  setBarcode(p?.barcode ?? '');
-                  setIngredients((p?.description ?? '').slice(0, 120));
+                  setPackType(form.packType);
+                  setWeight(form.weight);
+                  setIngredients(form.ingredients);
+                  setBarcode(form.barcode);
                 }}
               >
-                {products.length === 0 && <option value="">لا توجد منتجات</option>}
-                {products.map((p) => (
+                {catalog.length === 0 && <option value="">لا توجد منتجات</option>}
+                {catalog.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
                   </option>
@@ -663,7 +780,7 @@ export function LabelStudio({
               <input
                 value={ingredients}
                 onChange={(e) => setIngredients(e.target.value)}
-                maxLength={120}
+                maxLength={160}
                 placeholder="خضروات طازجة، ماء، ملح، خل"
               />
             </label>
@@ -681,6 +798,24 @@ export function LabelStudio({
             </label>
             {barcodeWarning && <p className="label-warn-inline">{barcodeWarning}</p>}
 
+            {product && productDirty && (
+              <div className="label-product-save">
+                <span className="label-dirty">● بيانات المنتج تغيّرت</span>
+                {canSaveProduct ? (
+                  <button
+                    type="button"
+                    className="label-save"
+                    onClick={() => void saveProductLabel()}
+                    disabled={productSaving}
+                  >
+                    {productSaving ? 'جارٍ الحفظ…' : '💾 حفظ بيانات المنتج'}
+                  </button>
+                ) : (
+                  <small>حفظ بيانات المنتج للمالك فقط.</small>
+                )}
+              </div>
+            )}
+
             <div className="label-settings-row">
               <label>
                 المقاس
@@ -697,25 +832,6 @@ export function LabelStudio({
                   ))}
                 </select>
               </label>
-              <div className="label-orient">
-                <span>الاتجاه</span>
-                <div>
-                  <button
-                    type="button"
-                    className={settings.orientation === 'portrait' ? 'chosen' : ''}
-                    onClick={() => setSettings((prev) => ({ ...prev, orientation: 'portrait' }))}
-                  >
-                    بالطول
-                  </button>
-                  <button
-                    type="button"
-                    className={settings.orientation === 'landscape' ? 'chosen' : ''}
-                    onClick={() => setSettings((prev) => ({ ...prev, orientation: 'landscape' }))}
-                  >
-                    بالعرض
-                  </button>
-                </div>
-              </div>
             </div>
 
             <div className="label-copies">
@@ -782,7 +898,7 @@ export function LabelStudio({
                   {/* المنطقة الآمنة: 2 مم من كل حافة — المحتوى المهم لازم يكون داخلها */}
                   <span className="label-safe" aria-hidden="true" />
                   <span className="label-dims-tag" aria-hidden="true">
-                    {dims.widthMm}×{dims.heightMm} مم
+                    {tweenW}×{tweenH} مم
                   </span>
                 </div>
               ) : (
@@ -987,30 +1103,6 @@ export function LabelStudio({
             </div>
 
             <div className="label-panel">
-              <h3>الاتجاه</h3>
-              <div className="label-orient big">
-                <div>
-                  <button
-                    type="button"
-                    className={settings.orientation === 'portrait' ? 'chosen' : ''}
-                    onClick={() => setSettings((prev) => ({ ...prev, orientation: 'portrait' }))}
-                  >
-                    ↕ بالطول (Portrait)
-                  </button>
-                  <button
-                    type="button"
-                    className={settings.orientation === 'landscape' ? 'chosen' : ''}
-                    onClick={() => setSettings((prev) => ({ ...prev, orientation: 'landscape' }))}
-                  >
-                    ↔ بالعرض (Landscape)
-                  </button>
-                </div>
-              </div>
-              <p className="label-note">
-                الاتجاه يُطبَّق فورًا على التصميم والمعاينة والطباعة وZPL. لاحظ أن المقاس الفعلي
-                يصبح {settings.orientation === 'landscape' ? `${selectedSize.heightMm}×${selectedSize.widthMm}` : `${selectedSize.widthMm}×${selectedSize.heightMm}`} مم.
-              </p>
-
               <h3>ملاحظات</h3>
               <ul className="label-notes">
                 <li>المقاس الافتراضي 80×60 مم، ويمكن إضافة حتى 20 مقاسًا. أي مقاس تقدر تحذفه — 54×86 لم يعد مفروضًا.</li>

@@ -676,3 +676,16 @@
     animation: none;
   }
 }
+
+/* ===== حفظ بيانات الليبل على المنتج ===== */
+.label-product-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.label-product-save small {
+  color: #58705c;
+  font-size: 11px;
+}

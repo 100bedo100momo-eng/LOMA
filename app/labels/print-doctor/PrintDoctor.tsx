@@ -5,9 +5,9 @@ import Link from 'next/link';
 import {
   buildLabelLayout,
   makeRawTest,
-  orientationLabel,
   parsePrintSettings,
   labelDimensions,
+  LABEL_ORIENTATION,
   type PrintSettings,
 } from '@/lib/label';
 import { renderTestSheet } from '@/lib/label-tests';
@@ -53,8 +53,8 @@ export function PrintDoctor({ initialSettings }: { initialSettings: PrintSetting
 
   const selectedSize =
     settings.sizes.find((s) => s.id === settings.defaultSizeId) ?? settings.sizes[0];
-  const dims = labelDimensions(selectedSize, settings.orientation);
-  const sizeLabel = `${dims.widthMm} × ${dims.heightMm} مم · ${orientationLabel(settings.orientation)}`;
+  const dims = labelDimensions(selectedSize, LABEL_ORIENTATION);
+  const sizeLabel = `${dims.widthMm} × ${dims.heightMm} مم`;
 
   const refreshLogs = useCallback(() => setLogs(readPrintLog().slice(-120).reverse()), []);
   const refreshEngine = useCallback(() => setLastEngineState(getLastPrintEngine()), []);
@@ -132,7 +132,7 @@ export function PrintDoctor({ initialSettings }: { initialSettings: PrintSetting
         copies: count,
         widthMm: dims.widthMm,
         heightMm: dims.heightMm,
-        orientation: settings.orientation,
+        orientation: LABEL_ORIENTATION,
         printer: settings.printer,
         value: TEST_VALUE,
         png,

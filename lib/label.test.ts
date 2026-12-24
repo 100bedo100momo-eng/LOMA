@@ -6,6 +6,9 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  LABEL_ORIENTATION,
+  LABEL_ORIGIN,
+  LABEL_SLOGAN,
   DEFAULT_LABEL_SIZE,
   DEFAULT_PRINTER_PROFILE,
   SECOND_LABEL_SIZE,
@@ -23,6 +26,7 @@ import {
 import { barcodeBars } from './label-render';
 import { buildPrintBlobHtml } from './label-job';
 import { labelJobSchema } from './label-schema';
+import { updateProductLabelSchema } from './validation';
 
 const DATA: LabelData = {
   productName: 'مخلل خيار بلدي مقرمش',
@@ -36,7 +40,8 @@ const DATA: LabelData = {
 };
 
 const SIZES: LabelSize[] = [DEFAULT_LABEL_SIZE, SECOND_LABEL_SIZE];
-const ORIENTATIONS: LabelOrientation[] = ['portrait', 'landscape'];
+// الاتجاه ثابت (landscape) — لا نختبر portrait لأنه لم يعد مستخدمًا في أي مسار
+const ORIENTATIONS: LabelOrientation[] = [LABEL_ORIENTATION];
 
 function layoutFor(size: LabelSize, orientation: LabelOrientation) {
   const dims = labelDimensions(size, orientation);
@@ -273,5 +278,100 @@ describe('مسار الجسر — TSPL BITMAP بالمقاس الحقيقي', ()
     const bitmap = { widthPx: 640, heightPx: 480, bytes: new Uint8Array(80 * 480) };
     const tspl = makeTsplBitmap(layout, { ...DEFAULT_PRINTER_PROFILE, dpi: 203, rotate180: true }, bitmap, 1);
     expect(tspl).toContain('DIRECTION 1');
+  });
+});
+
+
+describe('الاتجاه الثابت والإعدادات المحفوظة', () => {
+  it('الاتجاه الثابت = landscape، و80×60 يعطي 60 عرض × 80 طول', () => {
+    expect(LABEL_ORIENTATION).toBe('landscape');
+    const dims = labelDimensions(DEFAULT_LABEL_SIZE, LABEL_ORIENTATION);
+    expect(dims).toEqual({ widthMm: 60, heightMm: 80 });
+    const small = labelDimensions(SECOND_LABEL_SIZE, LABEL_ORIENTATION);
+    expect(small).toEqual({ widthMm: 50, heightMm: 40 });
+  });
+
+  it('أي اتجاه محفوظ قديم يُتجاهل ويبقى landscape، والمقاسات والإزاحات لا تتغير', () => {
+    const s = parsePrintSettings({
+      orientation: 'portrait',
+      defaultSizeId: 'label-40x50',
+      sizes: [{ id: 'label-40x50', name: '4×5 سم', widthMm: 40, heightMm: 50 }],
+      printer: { ...DEFAULT_PRINTER_PROFILE, offsetXMm: 1.5, offsetYMm: -0.5, dpi: 300 },
+    });
+    expect(s.orientation).toBe('landscape');
+    expect(s.sizes[0]).toMatchObject({ widthMm: 40, heightMm: 50 });
+    expect(s.printer.offsetXMm).toBe(1.5);
+    expect(s.printer.offsetYMm).toBe(-0.5);
+    expect(s.printer.dpi).toBe(300);
+  });
+});
+
+describe('العنوان والشعار الثابتان', () => {
+  it('النصوص الثابتة موجودة بالضبط كما اتفق عليها', () => {
+    expect(LABEL_ORIGIN.title).toBe('إنتاج لوما');
+    expect(LABEL_ORIGIN.address).toBe(
+      'مدينة العبور - الحي الأول - سنتر الشريف - شارع البريد - خلف سنتر العبور'
+    );
+    expect(LABEL_SLOGAN).toBe('إنتاج لوما للمواد الغذائية الفاخرة');
+  });
+
+  for (const size of SIZES) {
+    it(`${size.widthMm}×${size.heightMm}: العنوان والشعار داخل الإطار وخطوطهم ≥ 1.55 مم`, () => {
+      const { layout } = layoutFor(size, LABEL_ORIENTATION);
+      expect(layout.overflow).toEqual([]);
+      expect(layout.originTitle.text).toBe(LABEL_ORIGIN.title);
+      expect(layout.originAddress.text).toBe(LABEL_ORIGIN.address);
+      expect(layout.slogan.text).toBe(LABEL_SLOGAN);
+      for (const box of [layout.originTitle, layout.originAddress, layout.slogan]) {
+        expect(box.fontMm).toBeGreaterThanOrEqual(1.55);
+        expect(box.y + box.h).toBeLessThanOrEqual(layout.heightMm + 0.01);
+        expect(box.x + box.w).toBeLessThanOrEqual(layout.widthMm + 0.01);
+      }
+      // العنوان فوق الباركود ولا يتقاطع معه
+      expect(layout.originAddress.y + layout.originAddress.h).toBeLessThanOrEqual(
+        layout.barcode.rect.y + 0.01
+      );
+      // الشعار داخل شريط الهيدر
+      expect(layout.slogan.y + layout.slogan.h).toBeLessThanOrEqual(layout.header.h + 0.01);
+    });
+  }
+
+  it('ZPL يحمل العنوان والشعار كنص (نفس الليبل في الطباعة الخام)', () => {
+    const { layout } = layoutFor(SECOND_LABEL_SIZE, LABEL_ORIENTATION);
+    const zpl = makeZpl(layout, { ...DEFAULT_PRINTER_PROFILE, dpi: 203 });
+    expect(zpl).toContain(LABEL_ORIGIN.address);
+    expect(zpl).toContain(LABEL_ORIGIN.title);
+    expect(zpl).toContain(LABEL_SLOGAN);
+  });
+});
+
+describe('بيانات المنتج — التحقق قبل الحفظ', () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+
+  it('يقبل بيانات صحيحة ويرفض باركود غير رقمي', () => {
+    expect(updateProductLabelSchema.safeParse({ product_id: id, barcode: '6224000000001' }).success).toBe(true);
+    expect(updateProductLabelSchema.safeParse({ product_id: id, barcode: 'ABC12345' }).success).toBe(false);
+    expect(updateProductLabelSchema.safeParse({ product_id: id, barcode: '' }).success).toBe(true);
+  });
+
+  it('ينظف أحرف التحكم ويضغط المسافات', () => {
+    const r = updateProductLabelSchema.safeParse({
+      product_id: id,
+      label_ingredients: 'خيار\u0000   ماء\n ملح',
+    });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.label_ingredients).toBe('خيار ماء ملح');
+  });
+
+  it('يرفض نصًا أطول من الحد (المكونات 160، العبوة 30، الوزن 20)', () => {
+    expect(
+      updateProductLabelSchema.safeParse({ product_id: id, label_ingredients: 'أ'.repeat(161) }).success
+    ).toBe(false);
+    expect(updateProductLabelSchema.safeParse({ product_id: id, label_pack_type: 'ب'.repeat(31) }).success).toBe(false);
+    expect(updateProductLabelSchema.safeParse({ product_id: id, label_weight: 'ج'.repeat(21) }).success).toBe(false);
+  });
+
+  it('يرفض معرّف منتج غير UUID', () => {
+    expect(updateProductLabelSchema.safeParse({ product_id: 'x', barcode: '' }).success).toBe(false);
   });
 });

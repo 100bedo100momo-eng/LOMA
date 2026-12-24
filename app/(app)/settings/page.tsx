@@ -4,7 +4,6 @@ import { getSettings } from '@/lib/settings';
 import { supabaseServer } from '@/lib/supabase/server';
 import { SettingsForm } from '@/components/SettingsForm';
 import { formatDateTime, formatMoney, todayEgypt } from '@/lib/format';
-import { orientationLabel } from '@/lib/label';
 
 export const metadata = { title: 'الإعدادات — لوما' };
 export const dynamic = 'force-dynamic';
@@ -132,7 +131,7 @@ export default async function SettingsPage() {
                 settings.print.sizes[0]?.name ??
                 '80×60 مم'}
             </strong>{' '}
-            · {orientationLabel(settings.print.orientation)} · {settings.print.sizes.length} مقاس محفوظ.
+            · {settings.print.sizes.length} مقاس محفوظ.
             الطابعة: <strong className="text-olive-700 dark:text-olive-200">
               {settings.print.printer.printerName || 'غير محددة'}
             </strong>{' '}

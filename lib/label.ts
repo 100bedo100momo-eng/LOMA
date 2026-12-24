@@ -18,6 +18,12 @@ export const LABEL_COLORS = {
 
 export type LabelOrientation = 'portrait' | 'landscape';
 
+/**
+ * الاتجاه الثابت الوحيد لكل الليبلات: 60 عرض × 80 طول للمقاس 80×60 (والمقاس 4×5 = 50×40).
+ * لا يُعرض للمستخدم ولا يُحفظ كاختيار؛ أي قيمة قديمة محفوظة تُتجاهل.
+ */
+export const LABEL_ORIENTATION: LabelOrientation = 'landscape';
+
 export interface LabelSize {
   id: string;
   name: string;
@@ -115,7 +121,7 @@ export const MAX_SAFE_OFFSET_MM = 5;
 export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
   version: 2,
   defaultSizeId: DEFAULT_LABEL_SIZE.id,
-  orientation: 'portrait',
+  orientation: LABEL_ORIENTATION,
   sizes: [{ ...DEFAULT_LABEL_SIZE }, { ...SECOND_LABEL_SIZE }],
   printer: DEFAULT_PRINTER_PROFILE,
 };
@@ -260,8 +266,8 @@ export function parsePrintSettings(raw: unknown): PrintSettings {
     ? requestedDefault
     : sizes[0].id;
 
-  const orientation: LabelOrientation =
-    source.orientation === 'landscape' ? 'landscape' : 'portrait';
+  // الاتجاه ثابت: أي قيمة محفوظة قديمة (portrait/landscape) تُتجاهل
+  const orientation: LabelOrientation = LABEL_ORIENTATION;
 
   return {
     version: 2,
@@ -282,9 +288,6 @@ export function labelDimensions(
     : { widthMm: size.widthMm, heightMm: size.heightMm };
 }
 
-export function orientationLabel(orientation: LabelOrientation): string {
-  return orientation === 'landscape' ? 'بالعرض' : 'بالطول';
-}
 
 /** تاريخ ISO → DD/MM/YYYY (أرقام لاتينية واضحة على الليبل) */
 export function formatLabelDate(value: string): string {
@@ -327,6 +330,11 @@ export interface LabelLayout {
   lot: LabelTextBox;
   dates: { rect: LabelRect; fontMm: number; production: string; expiry: string; twoLines: boolean };
   ingredients: LabelTextBox;
+  /** العنوان الثابت أسفل الليبل (سطر العنوان + سطر العنوان التفصيلي) */
+  originTitle: LabelTextBox;
+  originAddress: LabelTextBox;
+  /** الشعار الثابت أسفل LOMA في الشريط العلوي */
+  slogan: LabelTextBox;
   barcode: { rect: LabelRect; bars: LabelRect; digits: LabelRect; fontMm: number; value: string };
   overflow: string[];
 }
@@ -335,11 +343,32 @@ export interface LabelLayout {
  * تخطيط الليبل. العناصر الثمانية المطلوبة فقط:
  * شريط LOMA، الاسم، العبوة·الوزن، LOT، التواريخ، المكوّنات، الباركود، QR.
  */
+/* ========================================================================== */
+/* ثوابت ثابتة على كل ليبل — لا تُعدَّل من شاشة المنتج                          */
+/* ========================================================================== */
+
+/** أصغر خط مسموح على الليبل (مم) */
+export const LABEL_MIN_FONT_MM = 1.55;
+
+/** العنوان الثابت أسفل الليبل */
+export const LABEL_ORIGIN = {
+  title: 'إنتاج لوما',
+  address: 'مدينة العبور - الحي الأول - سنتر الشريف - شارع البريد - خلف سنتر العبور',
+} as const;
+
+/** الشعار الثابت في الشريط العلوي تحت LOMA */
+export const LABEL_SLOGAN = 'إنتاج لوما للمواد الغذائية الفاخرة';
+
+/** تقدير عرض نص عربي بالمليمتر (تقريبي، يكفي لاختيار سطر أو سطرين) */
+function estimateWidthMm(text: string, fontMm: number): number {
+  return text.length * fontMm * 0.52;
+}
+
 export function buildLabelLayout(
   widthMm: number,
   heightMm: number,
   data: LabelData,
-  orientation: LabelOrientation = 'portrait'
+  orientation: LabelOrientation = LABEL_ORIENTATION
 ): LabelLayout {
   const W = clamp(widthMm, 10, 300);
   const H = clamp(heightMm, 10, 300);
@@ -349,7 +378,6 @@ export function buildLabelLayout(
   const margin = clamp(W * 0.045, 2.2, 4);
   const headerH = compact ? clamp(H * 0.17, 8.2, 11) : clamp(H * 0.17, 10, 26);
   const stripH = clamp(H * 0.014, 0.8, 1.5);
-  const qrPad = Math.max(0.5, headerH * 0.055);
   const qrSize = Math.min(headerH * 0.84, W * 0.24);
   const qr: LabelRect = {
     x: W - margin - qrSize,
@@ -361,10 +389,31 @@ export function buildLabelLayout(
   const logo: LabelRect = { x: margin, y: (headerH - logoD) / 2, w: logoD, h: logoD };
   const brandX = logo.x + logo.w + Math.max(0.8, margin * 0.35);
   const brandW = Math.max(1, qr.x - margin * 0.3 - brandX);
-  const brandFont = Math.min(headerH * 0.38, brandW * 0.42);
+
+  // الهيدر: LOMA في النصف العلوي، والشعار الثابت تحته في النصف السفلي
+  const brandH = headerH * 0.52;
+  const brandFont = Math.min(headerH * 0.3, brandW * 0.42);
+  const sloganBoxH = headerH - brandH;
+  const sloganFont = Math.min(sloganBoxH * 0.62, 2.6, brandW / (LABEL_SLOGAN.length * 0.52));
+  if (sloganFont < LABEL_MIN_FONT_MM) {
+    overflow.push('الشعار لا يتسع في شريط الليبل — اختر مقاسًا أكبر');
+  }
+  const slogan: LabelTextBox = {
+    id: 'slogan',
+    text: LABEL_SLOGAN,
+    x: brandX,
+    y: brandH,
+    w: brandW,
+    h: sloganBoxH,
+    fontMm: Math.max(LABEL_MIN_FONT_MM, sloganFont),
+    maxLines: 1,
+    align: 'left' as const,
+    color: LABEL_COLORS.white,
+    weight: '600' as const,
+  };
 
   const contentW = W - 2 * margin;
-  const barcodeH = compact ? clamp(H * 0.21, 10.5, 13.5) : clamp(H * 0.19, 14, 30);
+  const barcodeH = compact ? clamp(H * 0.2, 9, 13.5) : clamp(H * 0.19, 14, 30);
   const barcode: LabelRect = {
     x: margin,
     y: H - margin - barcodeH,
@@ -378,7 +427,13 @@ export function buildLabelLayout(
   const packFont = compact ? clamp(W * 0.043, 2.2, 3.3) : clamp(W * 0.051, 2.5, 5.2);
   const lotFont = compact ? clamp(W * 0.043, 2.2, 3.3) : clamp(W * 0.047, 2.4, 4.8);
   const dateFont = compact ? clamp(W * 0.038, 2, 3) : clamp(W * 0.041, 2.1, 4.2);
-  const ingFont = compact ? clamp(W * 0.033, 1.8, 2.6) : clamp(W * 0.036, 1.9, 3.6);
+  const ingFont = compact ? clamp(W * 0.033, LABEL_MIN_FONT_MM, 2.6) : clamp(W * 0.036, 1.9, 3.6);
+  // العنوان الثابت: سطر واحد إن اتسع، وإلا سطران — ولا ينزل الخط عن 1.55 مم
+  const originTitleFont = clamp(W * 0.032, LABEL_MIN_FONT_MM, 2.4);
+  const originAddrFont = compact
+    ? LABEL_MIN_FONT_MM
+    : clamp(W * 0.03, LABEL_MIN_FONT_MM, 2.2);
+  const originAddrLines = estimateWidthMm(LABEL_ORIGIN.address, originAddrFont) <= contentW ? 1 : 2;
   // عدد سطور الاسم التقديري — نحجز مساحة على قدر النص بدل سطرين/ثلاثة دائمًا
   const maxNameLines = compact ? 1 : H > 110 ? 3 : 2;
   const charsPerLine = Math.max(8, Math.floor(contentW / Math.max(1.5, nameFont * 0.55)));
@@ -387,17 +442,21 @@ export function buildLabelLayout(
     1,
     maxNameLines
   );
-  const nameH = nameLines * nameFont * 1.12;
-  const packH = packFont * 1.24;
-  const lotH = lotFont * (compact ? 1.5 : 1.85);
+  // الشكل المضغوط (مقاس 4×5 سم) يحتاج تباعدًا أضيق كي يتسع العنوان الثابت دون أن يقص شيئًا
+  const nameH = nameLines * nameFont * (compact ? 1.05 : 1.12);
+  const packH = packFont * (compact ? 1.15 : 1.24);
+  const lotH = lotFont * (compact ? 1.3 : 1.85);
   const dateH = dateFont * (compact ? 1.2 : 2.3);
-  const ingH = ingFont * 1.3;
+  const ingH = ingFont * (compact ? 1.15 : 1.25);
+  const originTitleH = originTitleFont * (compact ? 1.15 : 1.25);
+  const originAddrH = originAddrFont * (compact ? 1.1 : 1.2) * originAddrLines;
 
-  const yStart = headerH + stripH + (compact ? margin * 0.45 : margin * 0.7);
-  const contentBottom = barcode.y - (compact ? margin * 0.35 : margin * 0.7);
+  const yStart = headerH + stripH + (compact ? margin * 0.3 : margin * 0.7);
+  const contentBottom = barcode.y - (compact ? margin * 0.25 : margin * 0.7);
   const available = contentBottom - yStart;
-  const fixed = nameH + packH + lotH + dateH + ingH + (compact ? 3 : 4) * margin * 0.3;
-  let gap = (available - fixed) / (compact ? 3 : 4);
+  const rows = 7;
+  const fixed = nameH + packH + lotH + dateH + ingH + originTitleH + originAddrH;
+  let gap = (available - fixed) / (rows - 1);
   if (gap < 0) {
     overflow.push('المحتوى المطلوب أكبر من مقاس الليبل — أضف مقاسًا أكبر أو اختصر النصوص');
     gap = 0;
@@ -472,6 +531,36 @@ export function buildLabelLayout(
     color: LABEL_COLORS.ink,
     weight: '400' as const,
   };
+  y += ingH + gap;
+
+  const originTitle: LabelTextBox = {
+    id: 'origin-title',
+    text: LABEL_ORIGIN.title,
+    x: margin,
+    y,
+    w: contentW,
+    h: originTitleH,
+    fontMm: originTitleFont,
+    maxLines: 1,
+    align: 'right' as const,
+    color: LABEL_COLORS.ink,
+    weight: '800' as const,
+  };
+  y += originTitleH + gap;
+
+  const originAddress: LabelTextBox = {
+    id: 'origin-address',
+    text: LABEL_ORIGIN.address,
+    x: margin,
+    y,
+    w: contentW,
+    h: originAddrH,
+    fontMm: originAddrFont,
+    maxLines: originAddrLines,
+    align: 'right' as const,
+    color: LABEL_COLORS.ink,
+    weight: '400' as const,
+  };
 
   const digitsH = clamp(W * 0.05, 2.4, 3.8);
   const bars: LabelRect = {
@@ -504,7 +593,12 @@ export function buildLabelLayout(
   check('التشغيلة', lot);
   check('التواريخ', dates.rect);
   check('المكونات', ingredients);
+  check('العنوان', originTitle);
+  check('عنوان المنشأ', originAddress);
   check('الباركود', barcode);
+  if (originAddress.y + originAddress.h > barcode.y + 0.01) {
+    overflow.push('عنوان المنشأ يتقاطع مع الباركود — المقاس ضيق');
+  }
   if (ingredients.y + ingredients.h > barcode.y + 0.01) {
     overflow.push('المكونات تتقاطع مع الباركود — المقاس ضيق');
   }
@@ -529,7 +623,13 @@ export function buildLabelLayout(
     marginMm: margin,
     header: { x: 0, y: 0, w: W, h: headerH },
     logo,
-    brand: { text: 'LOMA', rect: { x: brandX, y: 0, w: brandW, h: headerH }, fontMm: brandFont, color: LABEL_COLORS.white },
+    brand: {
+      text: 'LOMA',
+      rect: { x: brandX, y: 0, w: brandW, h: brandH },
+      fontMm: brandFont,
+      color: LABEL_COLORS.white,
+    },
+    slogan,
     qr,
     strip,
     name,
@@ -537,6 +637,8 @@ export function buildLabelLayout(
     lot,
     dates,
     ingredients,
+    originTitle,
+    originAddress,
     barcode: { rect: barcode, bars, digits, fontMm: digitsH, value: data.barcode },
     overflow: Array.from(new Set(overflow)),
   };
@@ -631,6 +733,10 @@ export function makeZpl(
     `^FO${Math.round(layout.qr.x * dpm) - 4},${Math.round(layout.qr.y * dpm) - 4}^GB${Math.round(layout.qr.w * dpm) + 8},${Math.round(layout.qr.h * dpm) + 8},${Math.round(layout.qr.h * dpm) + 8},W^FS`,
     // QR داخل الهيدر
     `^FO${Math.round(layout.qr.x * dpm)},${Math.round(layout.qr.y * dpm)}^BQN,2,${layout.qr.w * dpm >= 95 ? 3 : 2}^FDLA,${zplEscape(layout.barcode.value)}^FS`,
+    // الشعار على الشريط الأسود (عكس الألوان مثل LOMA)
+    zplText(layout.slogan.x * dpm, layout.slogan.y * dpm, layout.slogan.fontMm * dpm, layout.slogan.text, {
+      reverse: true,
+    }),
     zplText(layout.name.x * dpm, layout.name.y * dpm, layout.name.fontMm * dpm, layout.name.text, {
       widthDots: layout.name.w * dpm,
       lines: layout.name.maxLines,
@@ -682,6 +788,21 @@ export function makeZpl(
       layout.ingredients.fontMm * dpm,
       layout.ingredients.text,
       { widthDots: layout.ingredients.w * dpm, align: 'R' }
+    ),
+    // العنوان الثابت أسفل الليبل
+    zplText(
+      layout.originTitle.x * dpm,
+      layout.originTitle.y * dpm,
+      layout.originTitle.fontMm * dpm,
+      layout.originTitle.text,
+      { widthDots: layout.originTitle.w * dpm, align: 'R' }
+    ),
+    zplText(
+      layout.originAddress.x * dpm,
+      layout.originAddress.y * dpm,
+      layout.originAddress.fontMm * dpm,
+      layout.originAddress.text,
+      { widthDots: layout.originAddress.w * dpm, lines: layout.originAddress.maxLines, align: 'R' }
     )
   );
 
