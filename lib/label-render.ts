@@ -401,14 +401,27 @@ export function renderLabel(
   ctx.fillRect(layout.header.x, layout.header.y, layout.header.w, layout.header.h);
   drawLogo(ctx, layout.logo, options.logo);
   {
+    // LOMA في النصف العلوي من الهيدر، والشعار الثابت تحته
     const fit = fitOneLine(ctx, layout.brand.text, layout.brand.rect.w, layout.brand.fontMm, '800');
     drawText(
       ctx,
       fit.text,
       layout.brand.rect.x,
-      layout.header.h / 2 + fit.size * 0.36,
+      layout.brand.rect.y + layout.brand.rect.h / 2 + fit.size * 0.36,
       { size: fit.size, weight: '800', color: LABEL_COLORS.white, align: 'left', rtl: false }
     );
+  }
+  {
+    const sl = layout.slogan;
+    const fit = fitOneLine(ctx, sl.text, sl.w, sl.fontMm, sl.weight);
+    if (fit.truncated) overflow.push('الشعار أطول من الشريط — اختر مقاسًا أكبر');
+    drawText(ctx, fit.text, sl.x, sl.y + sl.h / 2 + fit.size * 0.36, {
+      size: fit.size,
+      weight: sl.weight,
+      color: sl.color,
+      align: 'left',
+      rtl: true,
+    });
   }
   // QR داخل الهيدر على خلفية بيضاء
   drawQr(ctx, layout.qr, data.barcode || layout.barcode.value, overflow);
@@ -498,6 +511,10 @@ export function renderLabel(
 
   // 7) المكونات في سطر واحد
   drawSingle(ctx, layout.ingredients, overflow, 'المكونات');
+
+  // 7b) العنوان الثابت أسفل الليبل: اسم المنشأ + العنوان التفصيلي (سطر أو سطران)
+  drawSingle(ctx, layout.originTitle, overflow, 'العنوان');
+  drawMultiline(ctx, layout.originAddress, overflow);
 
   // 8) الباركود + الأرقام
   drawBarcode(ctx, layout, overflow);

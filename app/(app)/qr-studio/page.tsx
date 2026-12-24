@@ -13,12 +13,13 @@ export const dynamic = 'force-dynamic';
  * وأمين المخزن يحتاج بيانات الأصناف للطباعة دون أي صلاحية تعديل.
  */
 export default async function QRStudioPage() {
-  await requireRole(['owner', 'storekeeper']);
+  const profile = await requireRole(['owner', 'storekeeper']);
   const settings = await getSettings();
 
+  // قراءة واحدة لكل الأصناف مع بيانات الليبل (بدون استعلام لكل منتج)
   const { data } = await supabaseAdmin
     .from('products')
-    .select('id, name, unit, description, barcode')
+    .select('id, name, unit, description, barcode, label_ingredients, label_pack_type, label_weight')
     .is('deleted_at', null)
     .order('name');
 
@@ -26,6 +27,7 @@ export default async function QRStudioPage() {
     <LabelStudio
       products={((data ?? []) as unknown as LabelProduct[])}
       initialSettings={settings.print}
+      canSaveProduct={profile.role === 'owner'}
     />
   );
 }

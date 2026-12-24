@@ -217,6 +217,32 @@ export const updateProductSchema = z.object({
   archived: z.boolean().default(false),
 });
 
+/** تنظيف نص حر قبل الحفظ: يشيل أحرف التحكم ويضغط المسافات ويقص الطول */
+const labelText = (max: number) =>
+  z
+    .string()
+    .transform((v) => v.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim())
+    .pipe(z.string().max(max, `الحد الأقصى ${max} حرفًا`));
+
+/**
+ * بيانات الليبل الثابتة للمنتج (المكونات / العبوة / الوزن / الباركود).
+ * تُحفظ على المنتج نفسه، والسيرفر يتحقق من الصلاحية والملكية (المنتج غير محذوف).
+ */
+export const updateProductLabelSchema = z.object({
+  product_id: z.string().uuid(),
+  label_ingredients: labelText(160).nullable().optional(),
+  label_pack_type: labelText(30).nullable().optional(),
+  label_weight: labelText(20).nullable().optional(),
+  /** أرقام فقط 8–20 أو فارغ (فارغ = مسح الباركود) */
+  barcode: z
+    .string()
+    .trim()
+    .regex(/^\d{8,20}$/, 'الباركود لازم أرقام فقط (8–20 رقمًا)')
+    .or(z.literal(''))
+    .nullable()
+    .optional(),
+});
+
 /** حذف فاتورة ناعم (المالك) */
 export const softDeleteSaleSchema = z.object({
   sale_id: z.string().uuid(),
@@ -321,7 +347,8 @@ export const labelSizeSchema = z.object({
 export const printSettingsSchema = z.object({
   version: z.union([z.literal(1), z.literal(2)]).optional(),
   defaultSizeId: z.string().trim().min(1).max(40),
-  orientation: z.enum(['portrait', 'landscape']),
+  /** اختياري ومتجاهَل: الاتجاه ثابت (LABEL_ORIENTATION) — نقبله فقط لتوافق النسخ القديمة */
+  orientation: z.enum(['portrait', 'landscape']).optional(),
   sizes: z.array(labelSizeSchema).min(1, 'لازم يكون فيه مقاس واحد').max(20, 'الحد الأقصى 20 مقاس'),
   printer: printerProfileSchema.optional(),
 });

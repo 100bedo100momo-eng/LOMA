@@ -30,6 +30,7 @@ import {
   updateRoleSchema,
   updatePriceSchema,
   updateProductSchema,
+  updateProductLabelSchema,
   createProductSchema,
   softDeleteSaleSchema,
   voidInvoiceSchema,
@@ -648,6 +649,50 @@ export async function updateProductAction(input: unknown) {
   revalidatePath('/cashier');
   revalidatePath('/inventory');
   return { ok: true };
+}
+
+/**
+ * حفظ بيانات الليبل الثابتة على المنتج (المكونات / العبوة / الوزن / الباركود).
+ * الصلاحية: المالك فقط (نفس صلاحية تعديل المنتج). الملكية: المنتج موجود وغير محذوف.
+ * الإدخال يُنظف ويُتحقق منه بـ updateProductLabelSchema قبل أي كتابة.
+ */
+export async function updateProductLabelAction(input: unknown) {
+  const parsed = updateProductLabelSchema.parse(input);
+  const { userId, name } = await checkRole(['owner']);
+
+  const { data: existing, error: findError } = await supabaseAdmin
+    .from('products')
+    .select('id, name')
+    .eq('id', parsed.product_id)
+    .is('deleted_at', null)
+    .maybeSingle();
+  if (findError) throw new ActionError(findError.message || 'تعذر قراءة المنتج');
+  if (!existing) throw new ActionError('المنتج غير موجود أو محذوف');
+
+  const patch: Record<string, string | null> = {};
+  if (parsed.label_ingredients !== undefined) patch.label_ingredients = parsed.label_ingredients || null;
+  if (parsed.label_pack_type !== undefined) patch.label_pack_type = parsed.label_pack_type || null;
+  if (parsed.label_weight !== undefined) patch.label_weight = parsed.label_weight || null;
+  if (parsed.barcode !== undefined) patch.barcode = parsed.barcode || null;
+
+  const { error } = await supabaseAdmin
+    .from('products')
+    .update(patch)
+    .eq('id', parsed.product_id)
+    .is('deleted_at', null);
+  if (error) {
+    if (error.code === '23505') throw new ActionError('الباركود ده مستخدم في منتج تاني');
+    throw new ActionError(error.message || 'فشل حفظ بيانات الليبل');
+  }
+
+  // سجل التدقيق: أسماء الحقول فقط، بدون القيم
+  await audit(userId, name, 'product_label_update', 'products', parsed.product_id, {
+    product: existing.name,
+    fields: Object.keys(patch),
+  });
+  revalidatePath('/qr-studio');
+  revalidatePath('/products');
+  return { ok: true, fields: patch };
 }
 
 /** إضافة منتج جديد (المالك) */

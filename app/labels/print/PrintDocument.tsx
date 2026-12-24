@@ -368,7 +368,7 @@ export function PrintDocument({ jobId, auto }: { jobId: string; auto: boolean })
           <strong>{job ? KIND_TITLE[job.kind] : 'تجهيز الطباعة…'}</strong>
           <small>
             {job
-              ? `${job.widthMm} × ${job.heightMm} مم · ${job.orientation === 'landscape' ? 'بالعرض' : 'بالطول'} · ${job.copies} نسخة`
+              ? `${job.widthMm} × ${job.heightMm} مم · ${job.copies} نسخة`
               : ' '}
             {info ? ` · ${info.widthPx}×${info.heightPx}px · ${info.dpi}DPI` : ''}
           </small>
