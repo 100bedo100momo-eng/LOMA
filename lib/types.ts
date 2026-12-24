@@ -667,6 +667,12 @@ export interface AccountRow {
 /* ===== الطلبات الخارجية العامة (0027) ===== */
 export type PublicOrderStatus = 'new' | 'confirmed' | 'ready' | 'delivered' | 'cancelled';
 export type DeliveryMethod = 'delivery' | 'pickup';
+/** طريقة دفع الطلب الأونلاين (0029): كاش عند الاستلام أو فيزا (تسجيل نية فقط، بدون بوابة دفع) */
+export type PublicPaymentMethod = 'cash' | 'visa';
+export const PUBLIC_PAYMENT_LABEL: Record<PublicPaymentMethod, string> = {
+  cash: 'كاش عند الاستلام',
+  visa: 'فيزا',
+};
 
 export interface PublicOrderSettings {
   enabled: boolean;
@@ -730,6 +736,7 @@ export interface PublicOrderRow {
   area: string | null;
   address: string | null;
   delivery_method: DeliveryMethod;
+  payment_method: PublicPaymentMethod;
   preferred_time: string | null;
   note: string | null;
   total: number;

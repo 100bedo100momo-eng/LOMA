@@ -11,11 +11,13 @@ import {
 } from '@/lib/actions';
 import { Modal, Notice } from '@/components/ui';
 import { formatDateTime, formatMoney, formatWeight } from '@/lib/format';
-import type {
-  PublicCatalogAdminRow,
-  PublicOrderRow,
-  PublicOrderSettings,
-  PublicOrderStatus,
+import {
+  PUBLIC_PAYMENT_LABEL,
+  type PublicCatalogAdminRow,
+  type PublicOrderRow,
+  type PublicOrderSettings,
+  type PublicOrderStatus,
+  type PublicPaymentMethod,
 } from '@/lib/types';
 
 const STATUS_AR: Record<PublicOrderStatus, string> = {
@@ -50,6 +52,7 @@ export function PublicOrdersPanel({ isOwner }: { isOwner: boolean }) {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<PublicOrderStatus | 'all'>('all');
+  const [payFilter, setPayFilter] = useState<PublicPaymentMethod | 'all'>('all');
   const [search, setSearch] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [form, setForm] = useState<Partial<PublicOrderSettings>>({});
@@ -80,6 +83,7 @@ export function PublicOrdersPanel({ isOwner }: { isOwner: boolean }) {
     const q = search.trim();
     return orders.filter((o) => {
       if (statusFilter !== 'all' && o.status !== statusFilter) return false;
+      if (payFilter !== 'all' && o.payment_method !== payFilter) return false;
       if (!q) return true;
       return (
         o.public_no.toLowerCase().includes(q.toLowerCase()) ||
@@ -87,7 +91,7 @@ export function PublicOrdersPanel({ isOwner }: { isOwner: boolean }) {
         o.phone.includes(q)
       );
     });
-  }, [orders, statusFilter, search]);
+  }, [orders, statusFilter, payFilter, search]);
 
   const counts = useMemo(() => {
     const map = new Map<PublicOrderStatus, number>();
@@ -313,6 +317,25 @@ export function PublicOrdersPanel({ isOwner }: { isOwner: boolean }) {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
+            <div className="flex flex-wrap gap-1" role="group" aria-label="فلترة حسب طريقة الدفع">
+              {(['all', 'cash', 'visa'] as const).map((pf) => (
+                <button
+                  key={pf}
+                  type="button"
+                  aria-pressed={payFilter === pf}
+                  onClick={() => setPayFilter(pf)}
+                  className={`rounded-lg px-2 py-1 text-[11px] font-bold ${
+                    payFilter === pf ? 'bg-olive-600 text-white' : 'bg-olive-100 text-olive-600 dark:bg-olive-900/40 dark:text-olive-300'
+                  }`}
+                >
+                  {pf === 'all'
+                    ? 'كل الدفعات'
+                    : pf === 'cash'
+                      ? `💵 ${PUBLIC_PAYMENT_LABEL.cash} (${orders.filter((o) => o.payment_method === 'cash').length})`
+                      : `💳 ${PUBLIC_PAYMENT_LABEL.visa} (${orders.filter((o) => o.payment_method === 'visa').length})`}
+                </button>
+              ))}
+            </div>
             <div className="flex flex-wrap gap-1">
               <button
                 type="button"
@@ -356,6 +379,15 @@ export function PublicOrdersPanel({ isOwner }: { isOwner: boolean }) {
                         {o.public_no}
                       </span>
                       <span className={`badge ${STATUS_CLASS[o.status]}`}>{STATUS_AR[o.status]}</span>
+                      <span
+                        className={`rounded-lg px-1.5 py-0.5 text-[10px] font-bold ${
+                          o.payment_method === 'visa'
+                            ? 'bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-200'
+                            : 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-200'
+                        }`}
+                      >
+                        {o.payment_method === 'visa' ? '💳' : '💵'} {PUBLIC_PAYMENT_LABEL[o.payment_method ?? 'cash']}
+                      </span>
                       <span className="rounded-lg bg-olive-100 px-1.5 py-0.5 text-[10px] font-bold text-olive-600 dark:bg-olive-900/40 dark:text-olive-300">
                         {o.delivery_method === 'delivery' ? '🚚 توصيل' : '🏬 استلام'}
                       </span>
