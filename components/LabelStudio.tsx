@@ -443,7 +443,8 @@ export function LabelStudio({
       setRawMessage('الطباعة الخام غير مفعّلة — فعّل الجسر المحلي أولًا. طباعة المتصفح تعمل كالمعتاد.');
       return;
     }
-    if (settings.printer.commandLanguage === 'raster') {
+    // اختبار الطابعة الخام يحتاج TSPL/ZPL. الليبل المباشر يُرسل دائمًا كـ TSPL BITMAP (أو ZPL لو اخترته)
+    if (mode === 'test' && settings.printer.commandLanguage === 'raster') {
       setRawState('error');
       setRawMessage('اختر TSPL أو ZPL في ملف الطابعة. Raster لا يرسل أوامر خام.');
       return;
@@ -453,31 +454,51 @@ export function LabelStudio({
       setRawMessage('اكتب اسم الطابعة كما يظهر في Windows.');
       return;
     }
+    if (mode === 'label' && !canPrint) {
+      setRawState('error');
+      setRawMessage(
+        preflight.blockers.length > 0
+          ? 'الطباعة متوقفة — صحّح الأسباب الموضحة تحت المعاينة أولًا.'
+          : 'أكمل بيانات الليبل أولًا.'
+      );
+      return;
+    }
     setRawState('sending');
     setRawMessage('');
     try {
+      const language = settings.printer.commandLanguage === 'zpl' ? 'zpl' : 'tspl';
+      if (mode === 'label') {
+        // فحص الجسر قبل أي إرسال: لو مش شغال نرجّع المستخدم لمسار المتصفح برسالة واضحة
+        const health = await checkBridge(settings.printer.bridgeUrl);
+        if (health.platform.includes('dry-run')) {
+          throw new Error(
+            'الجسر شغّال في وضع التجربة (dry-run) — لن يُرسل أي شيء للطابعة. شغّله على Windows بدون --dry-run.'
+          );
+        }
+      }
       let command = '';
       if (mode === 'test') {
         command = makeRawTest(dims.widthMm, dims.heightMm, settings.printer, barcode || '6224000000001');
       } else {
-        if (!canPrint) throw new Error('أكمل بيانات الليبل أولًا.');
         const canvas = document.createElement('canvas');
         renderLabel(canvas, data, layout, { dpi: settings.printer.dpi, logo });
         const bitmap = canvasToMonochrome(canvas);
         command =
-          settings.printer.commandLanguage === 'zpl'
+          language === 'zpl'
             ? makeZplBitmap(layout, settings.printer, bitmap, copyCount)
             : makeTsplBitmap(layout, settings.printer, bitmap, copyCount);
       }
-      const language = settings.printer.commandLanguage === 'zpl' ? 'zpl' : 'tspl';
       const job = await sendRawJob(settings.printer.bridgeUrl, bridgeToken, {
         printerName: settings.printer.printerName,
         language,
         dataBase64: commandToBase64(command),
       });
+      if (job.result === 'dry-run') {
+        throw new Error('الجسر سجّل المهمة في وضع التجربة فقط — لم تُرسل للطابعة.');
+      }
       setRawState('ok');
       setRawMessage(
-        `تم إرسال ${formatBytes(job.bytes)} إلى ${job.printer} — ${job.result} · ${job.id}`
+        `✅ تم إرسال الليبل مباشرة إلى ${job.printer} — ${copyCount} نسخة · ${formatBytes(job.bytes)} · ${job.id}`
       );
       setLastPrintEngine({
         engine: language === 'zpl' ? 'raw-zpl' : 'raw-tspl',
@@ -491,7 +512,7 @@ export function LabelStudio({
       setRawState('error');
       const message =
         e instanceof BridgeUnavailableError
-          ? `${e.message} — استخدم زر الطباعة العادي (Raster) أو شغّل الجسر.`
+          ? `${e.message} — الطباعة المباشرة متوقفة. اضغط «🖨 طباعة من المتصفح (احتياطي)» للطباعة بالمتصفح.`
           : e instanceof Error
             ? e.message
             : 'فشل إرسال الطباعة الخام.';
@@ -812,10 +833,21 @@ export function LabelStudio({
 
             <div className="label-actions">
               <button
-                className={`label-print print-${printState}`}
+                type="button"
+                className="label-print"
+                onClick={() => void sendRaw('label')}
+                disabled={!canPrint || rawState === 'sending'}
+                aria-busy={rawState === 'sending'}
+                title="يرسل الليبل مباشرة للطابعة عبر الجسر المحلي — بدون نافذة كروم"
+              >
+                {rawState === 'sending' ? '⏳ جارٍ الإرسال للطابعة…' : `⚡ طباعة مباشرة (${copyCount} نسخة)`}
+              </button>
+              <button
+                className={`label-btn print-${printState}`}
                 onClick={handlePrint}
                 disabled={!canPrint || printState === 'preparing'}
                 aria-busy={printState === 'preparing'}
+                title="احتياطي: يفتح صفحة الطباعة في المتصفح (لازم قائمة التحقق)"
               >
                 {printState === 'preparing' ? (
                   <>
@@ -824,7 +856,7 @@ export function LabelStudio({
                 ) : printState === 'sent' ? (
                   <>✅ أُرسل للطباعة</>
                 ) : (
-                  <>🖨 طباعة {copyCount} نسخة</>
+                  <>🖨 طباعة من المتصفح (احتياطي)</>
                 )}
               </button>
               <button
@@ -852,6 +884,11 @@ export function LabelStudio({
                 🩺 طبيب الطباعة
               </Link>
             </div>
+            {rawMessage && (
+              <p className={rawState === 'error' ? 'label-warn-inline' : 'label-note'} role="status">
+                {rawMessage}
+              </p>
+            )}
             <p className="label-foot">
               الطباعة تفتح صفحة مستقلة فيها الليبل فقط (بدون واجهة التطبيق)، وتنتظر فك تشفير الصورة
               والخطوط قبل <code>window.print()</code>. اختصار الكاشير: <kbd>Ctrl</kbd> + <kbd>P</kbd>.

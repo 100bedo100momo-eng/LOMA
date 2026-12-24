@@ -11,6 +11,8 @@ import {
   SECOND_LABEL_SIZE,
   buildLabelLayout,
   labelDimensions,
+  dotsForMm,
+  makeTsplBitmap,
   makeZpl,
   parsePrintSettings,
   preflightPrint,
@@ -236,5 +238,40 @@ describe('preflight — منع الطباعة المقطوعة', () => {
   it('يمنع عندما يكون عرض الليبل أكبر من الرأس', () => {
     const r = preflightPrint({ ...ok, printableWidthMm: 54 });
     expect(r.blockers.some((b) => b.includes('عرض رأس الطباعة'))).toBe(true);
+  });
+});
+
+describe('مسار الجسر — TSPL BITMAP بالمقاس الحقيقي', () => {
+  // 40×50 بالعرض = 50×40 مم — نفس الليبل 4×5 سم مقلوبًا
+  const landscape40x50 = labelDimensions(SECOND_LABEL_SIZE, 'landscape');
+
+  for (const dpi of [203, 300] as const) {
+    it(`50×40 مم عند ${dpi}DPI: SIZE وBITMAP بالأبعاد الصحيحة بدون تحجيم`, () => {
+      const layout = buildLabelLayout(landscape40x50.widthMm, landscape40x50.heightMm, DATA, 'landscape');
+      const widthPx = dotsForMm(landscape40x50.widthMm, dpi);
+      const heightPx = dotsForMm(landscape40x50.heightMm, dpi);
+      const bitmap = { widthPx, heightPx, bytes: new Uint8Array(Math.ceil(widthPx / 8) * heightPx) };
+      const tspl = makeTsplBitmap(layout, { ...DEFAULT_PRINTER_PROFILE, dpi }, bitmap, 1);
+      expect(tspl).toContain('SIZE 50.0 mm,40.0 mm');
+      expect(tspl).toContain(`BITMAP 0,0,${Math.ceil(widthPx / 8)},${heightPx},0,`);
+      expect(tspl).toContain('REFERENCE 0,0');
+      expect(tspl).toContain('DIRECTION 0');
+      // 50 مم بالضبط = عدد النقاط ÷ (dpi/25.4) — لا تقريب مرئي
+      expect(Math.abs(widthPx / (dpi / 25.4) - 50)).toBeLessThan(0.2);
+    });
+  }
+
+  it('الإزاحة تدخل في REFERENCE (معايرة الإزاحة تعمل في مسار الجسر)', () => {
+    const layout = buildLabelLayout(80, 60, DATA, 'portrait');
+    const bitmap = { widthPx: 640, heightPx: 480, bytes: new Uint8Array(80 * 480) };
+    const tspl = makeTsplBitmap(layout, { ...DEFAULT_PRINTER_PROFILE, dpi: 203, offsetXMm: 1, offsetYMm: -0.5 }, bitmap, 1);
+    expect(tspl).toContain('REFERENCE 8,-3'); // ceil(-0.5*8) = -3، نفس منطق makeTspl
+  });
+
+  it('rotate180 يضبط DIRECTION 1 في TSPL BITMAP', () => {
+    const layout = buildLabelLayout(80, 60, DATA, 'portrait');
+    const bitmap = { widthPx: 640, heightPx: 480, bytes: new Uint8Array(80 * 480) };
+    const tspl = makeTsplBitmap(layout, { ...DEFAULT_PRINTER_PROFILE, dpi: 203, rotate180: true }, bitmap, 1);
+    expect(tspl).toContain('DIRECTION 1');
   });
 });
