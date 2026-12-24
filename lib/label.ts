@@ -784,7 +784,8 @@ export function makeTsplBitmap(
     `SIZE ${layout.widthMm.toFixed(1)} mm,${layout.heightMm.toFixed(1)} mm`,
     `GAP ${gap.toFixed(1)} mm,0 mm`,
     `DIRECTION ${(profile as { rotate180?: boolean }).rotate180 ? 1 : 0}`,
-    'REFERENCE 0,0',
+    // الإزاحة مطبّقة هنا أيضًا (كانت 0,0 فتتجاهل معايرة الإزاحة في مسار الجسر)
+    `REFERENCE ${dotsForMm(profile.offsetXMm, profile.dpi)},${dotsForMm(profile.offsetYMm, profile.dpi)}`,
     `DENSITY ${Math.round(profile.darkness)}`,
     `SPEED ${Math.round(profile.speed)}`,
     'CLS',
