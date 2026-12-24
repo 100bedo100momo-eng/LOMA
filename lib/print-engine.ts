@@ -1,6 +1,7 @@
 /** آخر محرك طباعة استُخدم — يظهر للمشغّل بوضوح (raster أو raw) */
 export interface LastPrintEngine {
-  engine: 'raster' | 'raw-tspl' | 'raw-zpl';
+  /** raster = Chrome (صفحة الطباعة) · raw-* = الجسر المحلي (TSPL/ZPL) · png = ملف للطباعة من Windows */
+  engine: 'raster' | 'raw-tspl' | 'raw-zpl' | 'png';
   at: number;
   printer: string;
   detail?: string;

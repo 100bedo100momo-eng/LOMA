@@ -27,8 +27,9 @@ export const printerProfileSchema = z.object({
   offsetXMm: z.coerce.number().min(-20).max(20).default(0),
   offsetYMm: z.coerce.number().min(-20).max(20).default(0),
   gapMm: z.coerce.number().min(0).max(10).default(2),
-  printableWidthMm: z.coerce.number().min(10).max(300).default(54),
+  printableWidthMm: z.coerce.number().min(10).max(300).default(80),
   rawBridgeEnabled: z.boolean().default(false),
+  rotate180: z.boolean().default(false),
   bridgeUrl: z
     .string()
     .trim()

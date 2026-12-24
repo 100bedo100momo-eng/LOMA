@@ -168,6 +168,8 @@ export function buildPrintBlobHtml(job: LabelJobParsed): string {
     `@page { size: ${w}mm ${h}mm; margin: 0; }`,
     'html, body { margin: 0; padding: 0; background: #fff; }',
     '.print-page { position: relative; width: ' + w + 'mm; height: ' + h + 'mm; overflow: hidden; background: #fff; print-color-adjust: exact; -webkit-print-color-adjust: exact; break-inside: avoid; page-break-inside: avoid; }',
+    // دوران 180° اختياري (printer.rotate180) — مركز الصفحة، بدون تغيير المقاس
+    ...(job.printer.rotate180 ? [`.print-page { transform: rotate(180deg); transform-origin: center center; }`] : []),
     '.print-page img { display: block; width: 100%; height: 100%; object-fit: fill; transform: translate(' + ox + 'mm,' + oy + 'mm); print-color-adjust: exact; -webkit-print-color-adjust: exact; }',
     '.print-page.html-test { box-sizing: border-box; border: 1mm solid #111; }',
     '.html-square { position: absolute; top: 0; left: 0; width: 20mm; height: 20mm; background: #111; }',

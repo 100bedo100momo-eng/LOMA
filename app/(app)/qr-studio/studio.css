@@ -626,3 +626,53 @@
   font-size: 10px;
   direction: ltr;
 }
+
+/* ===== معاينة الليبل: الحدود والمنطقة الآمنة + الهيكل ===== */
+.label-preview-frame {
+  position: relative;
+  flex: none;
+}
+.label-bounds,
+.label-safe {
+  position: absolute;
+  pointer-events: none;
+}
+.label-bounds {
+  inset: 0;
+  border: 1px solid #c0392b;
+}
+.label-safe {
+  inset: 2mm;
+  border: 1px dashed #2f7d4a;
+}
+.label-dims-tag {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #ffffffd9;
+  color: #315137;
+  font-size: 10px;
+  font-weight: 700;
+  pointer-events: none;
+}
+.label-skeleton {
+  max-width: 100%;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #e6ece3 25%, #f4f7f2 50%, #e6ece3 75%);
+  background-size: 200% 100%;
+  animation: loma-label-shimmer 1.2s ease-in-out infinite;
+}
+@keyframes loma-label-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+.label-alert-block {
+  border: 1px solid #c0392b;
+}
+@media (prefers-reduced-motion: reduce) {
+  .label-skeleton {
+    animation: none;
+  }
+}
