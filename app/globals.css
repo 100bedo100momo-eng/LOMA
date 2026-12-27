@@ -734,3 +734,16 @@ body {
   display: flex;
   gap: 7px;
 }
+
+/* ===== حالات التحميل في المخزون ===== */
+.inv-skel {
+  background: linear-gradient(90deg, rgba(120,130,110,.12) 25%, rgba(120,130,110,.22) 50%, rgba(120,130,110,.12) 75%);
+  background-size: 200% 100%;
+  animation: inv-shimmer 1.2s linear infinite;
+}
+@keyframes inv-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.inv-fade { animation: inv-fade-in 150ms ease-out both; }
+@keyframes inv-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .inv-skel, .inv-fade { animation: none; }
+}

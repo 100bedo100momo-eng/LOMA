@@ -37,6 +37,10 @@ export default function InventoryPage() {
   /** الجرد وإدارة التركيبات للمالك فقط (0015) */
   const isOwner = profile?.role === 'owner';
   const [statuses, setStatuses] = useState<InventoryStatusRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  // أخطاء كل مصدر منفصلة: الفشل لا يُعرض كأنه "مفيش بيانات"
+  const [stError, setStError] = useState('');
+  const [mvError, setMvError] = useState('');
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
   const [error, setError] = useState('');
@@ -73,12 +77,15 @@ export default function InventoryPage() {
         .order('created_at', { ascending: false })
         .limit(10),
     ]);
-    if (st.error) setError(st.error.message);
-    if (mv.error) setError(mv.error.message);
-    if (bt.error) setError(bt.error.message);
-    setStatuses((st.data ?? []) as unknown as InventoryStatusRow[]);
-    setMovements((mv.data ?? []) as unknown as StockMovement[]);
-    setBatches((bt.data ?? []) as unknown as Batch[]);
+    const stMsg = st.error?.message ?? '';
+    const mvMsg = mv.error?.message ?? '';
+    setStError(stMsg);
+    setMvError(mvMsg);
+    if (stMsg || mvMsg || bt.error) setError(stMsg || mvMsg || bt.error?.message || '');
+    setStatuses(st.error ? [] : ((st.data ?? []) as unknown as InventoryStatusRow[]));
+    setMovements(mv.error ? [] : ((mv.data ?? []) as unknown as StockMovement[]));
+    setBatches(bt.error ? [] : ((bt.data ?? []) as unknown as Batch[]));
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -191,8 +198,20 @@ export default function InventoryPage() {
 
       {/* بطاقات الأصناف */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-        {filtered.map((s) => (
-          <div key={s.product_id} className="card overflow-hidden">
+        {loading &&
+          Array.from({ length: 6 }).map((_, i) => (
+            <div key={`sk-${i}`} className="card p-3" aria-hidden="true">
+              <div className="inv-skel h-4 w-3/4 rounded" />
+              <div className="inv-skel mt-3 h-3 w-1/2 rounded" />
+            </div>
+          ))}
+        {!loading && stError && (
+          <div className="col-span-full">
+            <Notice type="error">تعذر تحميل أرصدة المخزون: {stError}</Notice>
+          </div>
+        )}
+        {!loading && !stError && filtered.map((s) => (
+          <div key={s.product_id} className="card overflow-hidden inv-fade">
             <div className="flex items-start gap-3 p-3">
               <ProductImage
                 src={s.image_url}
@@ -241,7 +260,7 @@ export default function InventoryPage() {
         ))}
       </div>
 
-      {filtered.length === 0 && (
+      {!loading && !stError && filtered.length === 0 && (
         <p className="py-8 text-center text-sm text-olive-400">لا توجد أصناف بهذا التصفية</p>
       )}
 
@@ -254,7 +273,14 @@ export default function InventoryPage() {
         <h2 className="mb-3 text-base font-bold text-olive-800 dark:text-olive-50">
           حركات المخزون الأخيرة
         </h2>
-        {movements.length === 0 ? (
+        {loading ? (
+          <div className="space-y-2" aria-hidden="true">
+            <div className="inv-skel h-3 w-full rounded" />
+            <div className="inv-skel h-3 w-2/3 rounded" />
+          </div>
+        ) : mvError ? (
+          <Notice type="error">تعذر تحميل حركات المخزون: {mvError}</Notice>
+        ) : movements.length === 0 ? (
           <p className="text-sm text-olive-400">لا توجد حركات مخزون</p>
         ) : (
           <div className="overflow-x-auto">
