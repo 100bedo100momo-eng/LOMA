@@ -9,7 +9,7 @@ import { formatMoney } from '@/lib/format';
 
 export default function CustomersPage() {
   const [customers, setCustomers] = useState<
-    { id: string; name: string; phone: string; credit_balance: number }[]
+    { id: string; name: string; phone: string; balance: number }[]
   >([]);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -23,7 +23,7 @@ export default function CustomersPage() {
   const load = useCallback(async () => {
     const { data, error } = await supabase
       .from('customers')
-      .select('id, name, phone, credit_balance')
+      .select('id, name, phone, balance')
       .order('created_at', { ascending: false });
     if (error) setError(error.message);
     setCustomers((data ?? []) as never);
@@ -98,8 +98,8 @@ export default function CustomersPage() {
                   <tr key={c.id} className="border-b border-olive-100 dark:border-olive-900/50">
                     <td className="py-2 pr-3 font-semibold">{c.name}</td>
                     <td className="py-2 pr-3 text-olive-600 dark:text-olive-300">{c.phone}</td>
-                    <td className={`py-2 pr-3 font-bold ${c.credit_balance > 0 ? 'text-amber-600' : 'text-green-600'}`}>
-                      {formatMoney(c.credit_balance)}
+                    <td className={`py-2 pr-3 font-bold ${c.balance > 0 ? 'text-amber-600' : 'text-green-600'}`}>
+                      {formatMoney(c.balance)}
                     </td>
                     <td className="py-2">
                       <button
